@@ -31,6 +31,11 @@ const groupRows = [
   ["I", "J"],
 ];
 
+function parseLocalDate(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 const SeatLayout = () => {
   const currency = import.meta.env.VITE_CURRENCY || "$";
   const { id, date } = useParams();
@@ -82,20 +87,22 @@ const SeatLayout = () => {
     setLoading(true);
     setError(null);
     publicApi(`/api/shows/${id}`)
-      .then((d) => {
-        setShow(d);
-        const times = d.dateTime?.[date] || [];
-        const matched = initialShowId
-          ? times.find((t) => t.showId === initialShowId)
-          : null;
-        setSelectedTime(matched || times[0] || null);
-      })
+      .then((d) => setShow(d))
       .catch((e) => {
         setShow(null);
         setError(e.message || "Show not found");
       })
       .finally(() => setLoading(false));
-  }, [id, date, initialShowId]);
+  }, [id]);
+
+  useEffect(() => {
+    if (!show) return;
+    const times = show.dateTime?.[date] || [];
+    const matched = initialShowId
+      ? times.find((t) => t.showId === initialShowId)
+      : null;
+    setSelectedTime(matched || times[0] || null);
+  }, [show, date, initialShowId]);
 
   // Live SSE subscription backed by Firestore onSnapshot (with initial REST fallback)
   useEffect(() => {
@@ -327,6 +334,7 @@ const SeatLayout = () => {
     );
   }
 
+  const availableDates = Object.keys(show.dateTime || {}).sort();
   const totalAmount =
     showPrice != null ? calculateSeatsTotal(selectedSeats, showPrice) : null;
   const frontPrice =
@@ -335,12 +343,19 @@ const SeatLayout = () => {
     showPrice != null ? getTierPrice("standard", showPrice) : null;
   const vipPrice = showPrice != null ? getTierPrice("vip", showPrice) : null;
 
+  const handleDateChange = (nextDate) => {
+    if (nextDate === date) return;
+    pendingAutoPickRef.current = null;
+    setSelectedSeats([]);
+    navigate(`/movies/${id}/${nextDate}`);
+  };
+
   return (
     <div className="flex flex-col md:flex-row px-6 md:px-16 lg:px-40 pt-28 pb-16 md:pt-32">
-      {/* Left sidebar: Timings, Price Summary, Waitlist */}
+      {/* Left sidebar: Date, Timings, Price Summary, Waitlist */}
       <div className="md:w-1/3 mb-10 md:mb-0 md:pr-10 space-y-5">
         <div className="w-72 mx-auto p-6 bg-[#F84565]/10 border border-[#F84565]/20 rounded-lg">
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-gray-400 truncate max-w-[170px]">
               {show.movie?.title}
             </p>
@@ -355,6 +370,41 @@ const SeatLayout = () => {
               </span>
             )}
           </div>
+
+          {availableDates.length > 0 && (
+            <div className="mb-5">
+              <p className="text-[11px] uppercase tracking-wider text-gray-400 mb-2">
+                Date
+              </p>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                {availableDates.map((d) => {
+                  const dt = parseLocalDate(d);
+                  const active = d === date;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => handleDateChange(d)}
+                      className={`flex-shrink-0 flex flex-col items-center justify-center px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition ${
+                        active
+                          ? "bg-[#F84565] text-white font-medium"
+                          : "border border-[#F84565]/30 text-gray-300 hover:bg-[#F84565]/20"
+                      }`}
+                    >
+                      <span className="text-[10px] opacity-80">
+                        {dt.toLocaleDateString("en-GB", { weekday: "short" })}
+                      </span>
+                      <span>
+                        {dt.getDate()}{" "}
+                        {dt.toLocaleDateString("en-GB", { month: "short" })}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <p className="text-lg font-semibold text-white mb-4">
             Available Timings
           </p>
