@@ -1,14 +1,20 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRightIcon, ClockIcon, SearchIcon, StarIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  ClockIcon,
+  MapPinIcon,
+  SearchIcon,
+  StarIcon,
+} from "lucide-react";
 import { publicApi } from "../lib/api";
 import { dateFormat } from "../lib/dateFormat";
 import { formatPrice } from "../lib/formatPrice";
 
 const EXAMPLES = [
-  "Horror or thriller tonight for 2, back seats",
-  "Family movie tomorrow afternoon for 3 under £40",
-  "Highest rated sci-fi or action, center seats",
+  "Horror or thriller tonight in London for 2, back seats",
+  "Family movie tomorrow afternoon in Manchester under £40",
+  "Highest rated sci-fi or action in Edinburgh, center seats",
 ];
 
 const SmartBookBar = ({ compact = false, onNavigate }) => {
@@ -139,6 +145,12 @@ const SmartBookBar = ({ compact = false, onNavigate }) => {
                         {pick.reason}
                       </p>
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-400 mt-1.5">
+                        {pick.theaterName && (
+                          <span className="flex items-center gap-1 text-gray-300">
+                            <MapPinIcon className="w-3 h-3 text-[#F84565]" />
+                            {pick.theaterName}
+                          </span>
+                        )}
                         <span className="flex items-center gap-1">
                           <ClockIcon className="w-3 h-3" />
                           {dateFormat(pick.showDateTime)}

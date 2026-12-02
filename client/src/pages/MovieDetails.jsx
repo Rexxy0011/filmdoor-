@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import ReactPlayer from "react-player";
 import BlurCircle from "../components/BlurCircle";
 import { StarIcon, Heart, PlayCircleIcon, XIcon } from "lucide-react";
@@ -14,6 +14,8 @@ import toast from "react-hot-toast";
 const MovieDetails = () => {
   const navigate = useNavigate();
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const initialTheater = searchParams.get("theater") || "";
   const { isSignedIn } = useAuth();
   const { openSignIn } = useClerk();
   const api = useApi();
@@ -169,7 +171,12 @@ const MovieDetails = () => {
         )}
       </div>
 
-      <DateSelect dateTime={show.dateTime} id={id} />
+      <DateSelect
+        dateTime={show.dateTime}
+        theaters={show.theaters}
+        initialTheater={initialTheater}
+        id={id}
+      />
 
       {alsoLike.filter((m) => m._id !== id).length > 0 && (
         <>

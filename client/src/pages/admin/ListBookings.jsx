@@ -27,6 +27,7 @@ const ListBookings = () => {
             <tr>
               <th className="text-left p-3">User</th>
               <th className="text-left p-3">Movie</th>
+              <th className="text-left p-3">Cinema</th>
               <th className="text-left p-3">Show Time</th>
               <th className="text-left p-3">Seats</th>
               <th className="text-left p-3">Amount</th>
@@ -39,6 +40,14 @@ const ListBookings = () => {
               <tr key={b._id} className="border-b border-gray-700">
                 <td className="p-3">{b.user?.name}</td>
                 <td className="p-3">{b.show?.movie?.title}</td>
+                <td className="p-3">
+                  <span className="block">{b.show?.theaterName || "-"}</span>
+                  {b.show?.screen && (
+                    <span className="text-xs text-gray-400">
+                      {b.show.screen}
+                    </span>
+                  )}
+                </td>
                 <td className="p-3">
                   {b.show?.showDateTime ? dateFormat(b.show.showDateTime) : "-"}
                 </td>
@@ -73,7 +82,7 @@ const ListBookings = () => {
             ))}
             {bookings.length === 0 && (
               <tr>
-                <td colSpan={7} className="p-6 text-center text-gray-400">
+                <td colSpan={8} className="p-6 text-center text-gray-400">
                   No bookings yet.
                 </td>
               </tr>

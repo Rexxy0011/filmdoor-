@@ -4,12 +4,15 @@ import { CheckIcon, XIcon, PlusIcon } from "lucide-react";
 import Title from "./Title";
 import Loading from "../../components/Loading";
 import { useApi } from "../../lib/api";
+import { THEATERS, getTheaterById } from "../../lib/theaters";
 
 const AddShows = () => {
   const currency = import.meta.env.VITE_CURRENCY || "$";
   const api = useApi();
   const [nowPlaying, setNowPlaying] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [theaterId, setTheaterId] = useState(THEATERS[0].id);
+  const [screen, setScreen] = useState("Screen 1");
   const [price, setPrice] = useState("");
   const [dateTimeInput, setDateTimeInput] = useState("");
   const [entries, setEntries] = useState({});
@@ -54,6 +57,8 @@ const AddShows = () => {
         method: "POST",
         body: {
           tmdbId: selected._id,
+          theaterId,
+          screen,
           showsInput: entries,
           showPrice: Number(price),
         },
@@ -113,6 +118,40 @@ const AddShows = () => {
       </div>
 
       <div className="mt-8 grid gap-6 md:grid-cols-2 max-w-3xl">
+        <div>
+          <label className="text-sm text-gray-300">Cinema</label>
+          <select
+            value={theaterId}
+            onChange={(e) => {
+              setTheaterId(e.target.value);
+              setScreen("Screen 1");
+            }}
+            className="mt-1 w-full bg-[#1f1f26] border border-gray-700 rounded-md px-3 py-2 text-white"
+          >
+            {THEATERS.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({t.city})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-sm text-gray-300">Screen</label>
+          <select
+            value={screen}
+            onChange={(e) => setScreen(e.target.value)}
+            className="mt-1 w-full bg-[#1f1f26] border border-gray-700 rounded-md px-3 py-2 text-white"
+          >
+            {Array.from(
+              { length: getTheaterById(theaterId).screens },
+              (_, i) => `Screen ${i + 1}`
+            ).map((sc) => (
+              <option key={sc} value={sc}>
+                {sc}
+              </option>
+            ))}
+          </select>
+        </div>
         <div>
           <label className="text-sm text-gray-300">Show Price ({currency})</label>
           <input

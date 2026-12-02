@@ -199,6 +199,12 @@ const MyBookings = () => {
                     {timeFormat(booking.show.movie.runtime)}
                   </p>
                 )}
+                {booking.show?.theaterName && (
+                  <p className="text-gray-300 text-xs mt-1">
+                    {booking.show.theaterName}
+                    {booking.show.screen ? ` · ${booking.show.screen}` : ""}
+                  </p>
+                )}
                 {booking.show?.showDateTime && (
                   <p className="text-gray-400 text-sm mt-auto">
                     {dateFormat(booking.show.showDateTime)}
@@ -324,6 +330,17 @@ const MyBookings = () => {
             </div>
 
             <div className="bg-white/5 rounded-lg p-3 text-left text-xs space-y-1.5">
+              {activePass.show?.theaterName && (
+                <div className="flex justify-between gap-3">
+                  <span className="text-gray-400">Cinema</span>
+                  <span className="font-medium text-white text-right">
+                    {activePass.show.theaterName}
+                    {activePass.show.screen
+                      ? ` (${activePass.show.screen})`
+                      : ""}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-gray-400">Seats</span>
                 <span className="font-semibold text-white">

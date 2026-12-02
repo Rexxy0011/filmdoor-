@@ -42,6 +42,7 @@ const ListShows = () => {
           <thead className="bg-[#F84565]/20">
             <tr>
               <th className="text-left p-3">Movie</th>
+              <th className="text-left p-3">Cinema</th>
               <th className="text-left p-3">Show Time</th>
               <th className="text-left p-3">Occupied Seats</th>
               <th className="text-left p-3">Price</th>
@@ -57,6 +58,12 @@ const ListShows = () => {
               return (
                 <tr key={s._id} className="border-b border-gray-700">
                   <td className="p-3">{s.movie?.title}</td>
+                  <td className="p-3">
+                    <span className="block">{s.theaterName || "-"}</span>
+                    {s.screen && (
+                      <span className="text-xs text-gray-400">{s.screen}</span>
+                    )}
+                  </td>
                   <td className="p-3">{dateFormat(s.showDateTime)}</td>
                   <td className="p-3">{occupied}</td>
                   <td className="p-3">
@@ -83,7 +90,7 @@ const ListShows = () => {
             })}
             {shows.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-6 text-center text-gray-400">
+                <td colSpan={7} className="p-6 text-center text-gray-400">
                   No shows yet.
                 </td>
               </tr>

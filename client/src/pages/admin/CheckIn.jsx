@@ -231,6 +231,13 @@ const CheckIn = () => {
                     <span className="text-gray-400">Movie: </span>
                     {result.ticket.movieTitle}
                   </p>
+                  {result.ticket.theaterName && (
+                    <p>
+                      <span className="text-gray-400">Cinema: </span>
+                      {result.ticket.theaterName}
+                      {result.ticket.screen ? ` (${result.ticket.screen})` : ""}
+                    </p>
+                  )}
                   {result.ticket.showDateTime && (
                     <p>
                       <span className="text-gray-400">Showtime: </span>

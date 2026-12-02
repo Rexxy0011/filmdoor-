@@ -46,6 +46,7 @@ const SeatLayout = () => {
   const api = useApi();
 
   const initialShowId = searchParams.get("showId");
+  const initialTheaterParam = searchParams.get("theater") || "";
   const initialAutoPick = Number(searchParams.get("autoPick")) || 0;
   const initialZoneParam = searchParams.get("zone");
   const validDeepLinkZone = ["center", "back", "front"].includes(
@@ -57,6 +58,7 @@ const SeatLayout = () => {
   const [show, setShow] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [selectedTheater, setSelectedTheater] = useState(initialTheaterParam);
   const [selectedTime, setSelectedTime] = useState(null);
   const [occupiedSeats, setOccupiedSeats] = useState({});
   const [availableCount, setAvailableCount] = useState(90);
@@ -97,12 +99,33 @@ const SeatLayout = () => {
 
   useEffect(() => {
     if (!show) return;
-    const times = show.dateTime?.[date] || [];
-    const matched = initialShowId
-      ? times.find((t) => t.showId === initialShowId)
+    const allDayTimes = show.dateTime?.[date] || [];
+    const matchedById = initialShowId
+      ? allDayTimes.find((t) => t.showId === initialShowId)
       : null;
-    setSelectedTime(matched || times[0] || null);
-  }, [show, date, initialShowId]);
+
+    if (matchedById) {
+      setSelectedTheater(matchedById.theaterId);
+      setSelectedTime(matchedById);
+      return;
+    }
+
+    const availableTheaters = show.theaters || [];
+    const nextTheater =
+      availableTheaters.find((t) => t.id === initialTheaterParam)?.id ||
+      availableTheaters.find((t) => t.id === selectedTheater)?.id ||
+      availableTheaters[0]?.id ||
+      "";
+
+    if (nextTheater !== selectedTheater) {
+      setSelectedTheater(nextTheater);
+    }
+
+    const filteredTimes = nextTheater
+      ? allDayTimes.filter((t) => t.theaterId === nextTheater)
+      : allDayTimes;
+    setSelectedTime(filteredTimes[0] || null);
+  }, [show, date, initialShowId, initialTheaterParam, selectedTheater]);
 
   // Live SSE subscription backed by Firestore onSnapshot (with initial REST fallback)
   useEffect(() => {
@@ -334,7 +357,19 @@ const SeatLayout = () => {
     );
   }
 
-  const availableDates = Object.keys(show.dateTime || {}).sort();
+  const theaters = show.theaters || [];
+  const activeTheater = theaters.find((t) => t.id === selectedTheater) || null;
+  const availableDates = Object.keys(show.dateTime || {})
+    .sort()
+    .filter((d) =>
+      selectedTheater
+        ? (show.dateTime[d] || []).some((s) => s.theaterId === selectedTheater)
+        : true
+    );
+  const dayTimes = (show.dateTime?.[date] || []).filter((item) =>
+    selectedTheater ? item.theaterId === selectedTheater : true
+  );
+
   const totalAmount =
     showPrice != null ? calculateSeatsTotal(selectedSeats, showPrice) : null;
   const frontPrice =
@@ -347,12 +382,35 @@ const SeatLayout = () => {
     if (nextDate === date) return;
     pendingAutoPickRef.current = null;
     setSelectedSeats([]);
-    navigate(`/movies/${id}/${nextDate}`);
+    const qs = selectedTheater
+      ? `?theater=${encodeURIComponent(selectedTheater)}`
+      : "";
+    navigate(`/movies/${id}/${nextDate}${qs}`);
+  };
+
+  const handleTheaterChange = (nextTheaterId) => {
+    if (nextTheaterId === selectedTheater) return;
+    pendingAutoPickRef.current = null;
+    setSelectedSeats([]);
+    setSelectedTheater(nextTheaterId);
+    const hasCurrentDate = (show.dateTime?.[date] || []).some(
+      (s) => s.theaterId === nextTheaterId
+    );
+    const targetDate = hasCurrentDate
+      ? date
+      : Object.keys(show.dateTime || {})
+          .sort()
+          .find((d) =>
+            (show.dateTime[d] || []).some((s) => s.theaterId === nextTheaterId)
+          ) || date;
+    navigate(
+      `/movies/${id}/${targetDate}?theater=${encodeURIComponent(nextTheaterId)}`
+    );
   };
 
   return (
     <div className="flex flex-col md:flex-row px-6 md:px-16 lg:px-40 pt-28 pb-16 md:pt-32">
-      {/* Left sidebar: Date, Timings, Price Summary, Waitlist */}
+      {/* Left sidebar: Cinema, Date, Timings, Price Summary, Waitlist */}
       <div className="md:w-1/3 mb-10 md:mb-0 md:pr-10 space-y-5">
         <div className="w-72 mx-auto p-6 bg-[#F84565]/10 border border-[#F84565]/20 rounded-lg">
           <div className="flex items-center justify-between mb-3">
@@ -370,6 +428,30 @@ const SeatLayout = () => {
               </span>
             )}
           </div>
+
+          {theaters.length > 0 && (
+            <div className="mb-4">
+              <p className="text-[11px] uppercase tracking-wider text-gray-400 mb-1.5">
+                Cinema
+              </p>
+              <select
+                value={selectedTheater}
+                onChange={(e) => handleTheaterChange(e.target.value)}
+                className="w-full bg-[#18181B] border border-[#F84565]/30 rounded-md px-2.5 py-2 text-xs text-white outline-none focus:border-[#F84565]"
+              >
+                {theaters.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.city} · {t.shortName}
+                  </option>
+                ))}
+              </select>
+              {activeTheater?.address && (
+                <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">
+                  {activeTheater.address}
+                </p>
+              )}
+            </div>
+          )}
 
           {availableDates.length > 0 && (
             <div className="mb-5">
@@ -409,25 +491,32 @@ const SeatLayout = () => {
             Available Timings
           </p>
           <div className="space-y-1">
-            {(show.dateTime[date] || []).map((item) => (
+            {dayTimes.map((item) => (
               <div
                 key={item.showId}
                 onClick={() => {
                   setSelectedTime(item);
                   setSelectedSeats([]);
                 }}
-                className={`flex items-center gap-2 px-6 py-2 rounded-md cursor-pointer transition ${
+                className={`flex items-center justify-between gap-2 px-4 py-2 rounded-md cursor-pointer transition ${
                   selectedTime?.showId === item.showId
                     ? "bg-[#F84565] text-white"
                     : "hover:bg-[#D63854]/20"
                 }`}
               >
-                <ClockIcon className="w-4 h-4" />
-                <p className="text-sm">{isoTimeFormat(item.time)}</p>
+                <span className="flex items-center gap-2">
+                  <ClockIcon className="w-4 h-4" />
+                  <span className="text-sm">{isoTimeFormat(item.time)}</span>
+                </span>
+                {item.screen && (
+                  <span className="text-[11px] opacity-75">{item.screen}</span>
+                )}
               </div>
             ))}
-            {!(show.dateTime[date] || []).length && (
-              <p className="text-sm text-gray-400">No times for this date.</p>
+            {!dayTimes.length && (
+              <p className="text-sm text-gray-400">
+                No times for this cinema on this date.
+              </p>
             )}
           </div>
 

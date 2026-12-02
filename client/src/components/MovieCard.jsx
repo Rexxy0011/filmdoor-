@@ -3,14 +3,17 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import timeFormat from "../lib/timeFormat";
 
-const MovieCard = ({ movie }) => {
+const MovieCard = ({ movie, theaterId = "" }) => {
   const navigate = useNavigate();
+  const targetUrl = `/movies/${movie._id}${
+    theaterId ? `?theater=${encodeURIComponent(theaterId)}` : ""
+  }`;
 
   return (
     <div className="min-w-0 flex flex-col justify-between p-3 bg-gray-800 rounded-2xl hover:-translate-y-1 transition duration-300">
       <img
         onClick={() => {
-          navigate(`/movies/${movie._id}`);
+          navigate(targetUrl);
           scrollTo(0, 0);
         }}
         src={movie.backdrop_path || movie.poster_path}
@@ -32,7 +35,7 @@ const MovieCard = ({ movie }) => {
       <div className="flex items-center justify-between mt-4">
         <button
           onClick={() => {
-            navigate(`/movies/${movie._id}`);
+            navigate(targetUrl);
             scrollTo(0, 0);
           }}
           className="px-4 py-2 text-xs bg-[#F84565] hover:bg-[#D63854] transition rounded-full font-medium cursor-pointer text-white"
