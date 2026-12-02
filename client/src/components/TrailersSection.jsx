@@ -13,9 +13,7 @@ const TrailersSection = () => {
   const [playing, setPlaying] = useState(false);
 
   const playerWrapRef = useRef(null);
-  const playingRef = useRef(false);
-  const isVisibleRef = useRef(false);
-  const autoPausedRef = useRef(false);
+  const playerRef = useRef(null);
 
   useEffect(() => {
     publicApi("/api/shows/trailers")
@@ -28,23 +26,25 @@ const TrailersSection = () => {
       .catch(() => {});
   }, []);
 
-  // Auto-pause when scrolling past the trailer, and resume when scrolling back
+  // Pause immediately when scrolling past the trailer or switching tabs;
+  // stay paused until the user clicks play again.
   useEffect(() => {
     const el = playerWrapRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
 
+    const pausePlayer = () => {
+      setPlaying(false);
+      try {
+        playerRef.current?.pause?.();
+      } catch {
+        // ignore if player is not ready yet
+      }
+    };
+
     const observer = new IntersectionObserver(
       ([entry]) => {
-        const visible = entry.isIntersecting;
-        isVisibleRef.current = visible;
-        if (!visible) {
-          if (playingRef.current) {
-            autoPausedRef.current = true;
-            setPlaying(false);
-          }
-        } else if (autoPausedRef.current && document.visibilityState === "visible") {
-          autoPausedRef.current = false;
-          setPlaying(true);
+        if (!entry.isIntersecting) {
+          pausePlayer();
         }
       },
       { threshold: 0.25 }
@@ -54,13 +54,7 @@ const TrailersSection = () => {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
-        if (playingRef.current) {
-          autoPausedRef.current = true;
-          setPlaying(false);
-        }
-      } else if (autoPausedRef.current && isVisibleRef.current) {
-        autoPausedRef.current = false;
-        setPlaying(true);
+        pausePlayer();
       }
     };
 
@@ -72,9 +66,7 @@ const TrailersSection = () => {
   }, []);
 
   const handleSelectTrailer = (trailer) => {
-    autoPausedRef.current = false;
     setCurrentTrailer(trailer);
-    playingRef.current = true;
     setPlaying(true);
   };
 
@@ -113,26 +105,13 @@ const TrailersSection = () => {
         {currentTrailer && (
           <div className="w-full aspect-video rounded-xl overflow-hidden bg-black">
             <ReactPlayer
+              ref={playerRef}
               key={currentTrailer.videoUrl}
               src={currentTrailer.videoUrl}
               playing={playing}
-              onPlay={() => {
-                playingRef.current = true;
-                autoPausedRef.current = false;
-                setPlaying(true);
-              }}
-              onPause={() => {
-                playingRef.current = false;
-                setPlaying(false);
-                if (isVisibleRef.current && document.visibilityState === "visible") {
-                  autoPausedRef.current = false;
-                }
-              }}
-              onEnded={() => {
-                playingRef.current = false;
-                autoPausedRef.current = false;
-                setPlaying(false);
-              }}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onEnded={() => setPlaying(false)}
               width="100%"
               height="100%"
               controls
