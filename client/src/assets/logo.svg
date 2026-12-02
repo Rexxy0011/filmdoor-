@@ -1,0 +1,9 @@
+<svg width="148" height="32" viewBox="0 0 148 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Minimal FilmDoor doorway + screen-frame mark -->
+  <rect x="2" y="3" width="24" height="26" rx="5" fill="#F84565"/>
+  <path d="M9 9.5C9 8.67157 9.67157 8 10.5 8H19V24H10.5C9.67157 24 9 23.3284 9 22.5V9.5Z" fill="#09090B"/>
+  <path d="M12.5 11L18.5 8.5V23.5L12.5 21V11Z" fill="#F84565"/>
+  <circle cx="15.8" cy="16" r="1.2" fill="#09090B"/>
+  <!-- Crisp geometric wordmark -->
+  <text x="34" y="22.5" fill="#FFFFFF" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="-0.6">Film<tspan fill="#F84565">Door</tspan></text>
+</svg>
