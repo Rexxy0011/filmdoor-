@@ -80,11 +80,11 @@ export async function runWaitlistNotification(showId) {
 
   const wlSnap = await waitlist()
     .where("showId", "==", showId)
-    .where("status", "==", "waiting")
     .get();
-  if (wlSnap.empty) return { notified: 0 };
+  const waitingDocs = wlSnap.docs.filter((d) => d.data().status === "waiting");
+  if (!waitingDocs.length) return { notified: 0 };
 
-  const ordered = [...wlSnap.docs].sort((a, b) => {
+  const ordered = [...waitingDocs].sort((a, b) => {
     const ta = a.data().createdAt?.toMillis?.() || 0;
     const tb = b.data().createdAt?.toMillis?.() || 0;
     return ta - tb;
@@ -156,6 +156,11 @@ export async function markBookingPaid({ bookingId, paymentIntentId = null }) {
     if (!snap.exists) return;
     const b = snap.data();
     showId = b.show;
+
+    // Firestore transactions require all reads before any writes
+    const showRef = shows().doc(b.show);
+    const showSnap = await tx.get(showRef);
+
     if (b.isPaid) {
       ticketCode = b.ticketCode || generateTicketCode(bookingId, b.show);
       if (!b.ticketCode) {
@@ -174,8 +179,6 @@ export async function markBookingPaid({ bookingId, paymentIntentId = null }) {
     if (paymentIntentId) updateData.stripePaymentIntentId = paymentIntentId;
     tx.update(bookingRef, updateData);
 
-    const showRef = shows().doc(b.show);
-    const showSnap = await tx.get(showRef);
     if (showSnap.exists && (b.bookedSeats || []).length) {
       tx.update(showRef, buildSeatBookedUpdate(b.bookedSeats, b.user?.userId));
     }
@@ -187,7 +190,9 @@ export async function markBookingPaid({ bookingId, paymentIntentId = null }) {
       "booking/paid",
       { bookingId, showId },
       () => runConfirmationEmail(bookingId)
-    );
+    ).catch((err) => {
+      console.warn(`[lifecycle] Post-payment email/event failed: ${err.message}`);
+    });
   }
 
   return { transitioned, ticketCode };
@@ -222,7 +227,9 @@ export async function releaseUnpaidBooking(bookingId) {
       "show/seats.released",
       { showId: releasedShowId },
       () => runWaitlistNotification(releasedShowId)
-    );
+    ).catch((err) => {
+      console.warn(`[lifecycle] Waitlist notify failed: ${err.message}`);
+    });
   }
 
   return { released: Boolean(releasedShowId), showId: releasedShowId };

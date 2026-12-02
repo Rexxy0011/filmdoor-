@@ -149,7 +149,9 @@ bookingsRouter.post("/", async (req, res, next) => {
       await bookingRef.set(bookingPayload);
 
       // Schedule durable TTL expiration via Inngest (safety sweeper also covers local dev)
-      await emitEvent("booking/created", { bookingId, showId });
+      await emitEvent("booking/created", { bookingId, showId }).catch((err) => {
+        console.warn(`[booking] Inngest TTL emit failed: ${err.message}`);
+      });
 
       return res.json({ url: session.url, bookingId, holdExpiresAt });
     } catch (err) {
@@ -285,13 +287,14 @@ bookingsRouter.post("/:bookingId/refund", async (req, res, next) => {
       const fresh = await tx.get(bookingRef);
       if (!fresh.exists) return;
       const data = fresh.data();
+      const showRef = shows().doc(data.show);
+      const sSnap = await tx.get(showRef);
+
       tx.update(bookingRef, {
         status: "refunded",
         refundId: refund.id,
         refundedAt: new Date(),
       });
-      const showRef = shows().doc(data.show);
-      const sSnap = await tx.get(showRef);
       if (sSnap.exists) {
         const unset = buildSeatUnset(data.bookedSeats);
         if (Object.keys(unset).length) tx.update(showRef, unset);
@@ -302,12 +305,16 @@ bookingsRouter.post("/:bookingId/refund", async (req, res, next) => {
       "booking/refunded",
       { bookingId: snap.id, refundId: refund.id },
       () => runRefundEmail(snap.id, refund.id)
-    );
+    ).catch((err) => {
+      console.warn(`[refund] Refund email failed: ${err.message}`);
+    });
     await emitEvent(
       "show/seats.released",
       { showId: b.show },
       () => runWaitlistNotification(b.show)
-    );
+    ).catch((err) => {
+      console.warn(`[refund] Waitlist notify failed: ${err.message}`);
+    });
 
     res.json({ refunded: true, refundId: refund.id });
   } catch (e) {
@@ -355,13 +362,15 @@ bookingsRouter.delete("/:bookingId", async (req, res, next) => {
 bookingsRouter.get("/verify/:sessionId", async (req, res, next) => {
   try {
     const snap = await bookings()
-      .where("user.userId", "==", req.userId)
       .where("stripeSessionId", "==", req.params.sessionId)
       .limit(1)
       .get();
     if (snap.empty) return res.status(404).json({ error: "Booking not found" });
     const doc = snap.docs[0];
     const b = doc.data();
+    if (b.user?.userId !== req.userId) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
     if (b.isPaid) {
       return res.json({ paid: true, ticketCode: b.ticketCode });
     }
