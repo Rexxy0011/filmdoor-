@@ -102,6 +102,7 @@ export async function createCheckoutSession({
 
   return stripe.checkout.sessions.create({
     mode: "payment",
+    locale: "en-GB",
     customer_email: email,
     expires_at: expiresAt,
     line_items,
