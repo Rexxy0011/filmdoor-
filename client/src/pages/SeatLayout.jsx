@@ -244,7 +244,7 @@ const SeatLayout = () => {
 
   const renderSeats = (row, count = 9) => (
     <div key={row} className="flex gap-2 mt-2">
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2">
         {Array.from({ length: count }, (_, i) => {
           const seatId = `${row}${i + 1}`;
           const entry = occupiedSeats[seatId];
@@ -263,7 +263,7 @@ const SeatLayout = () => {
                   : `Seat ${seatId}`
               }
               onClick={() => handleSeatClick(seatId)}
-              className={`h-8 w-8 rounded border cursor-pointer transition ${
+              className={`h-8 w-8 flex-shrink-0 rounded border cursor-pointer transition ${
                 selected
                   ? "bg-[#F84565] border-[#F84565] text-white"
                   : isHeld
@@ -471,17 +471,19 @@ const SeatLayout = () => {
           </span>
         </div>
 
-        <div className="flex flex-col items-center mt-2 text-xs text-gray-300">
-          <div className="grid grid-cols-2 gap-8 md:gap-4 mb-8">
-            {groupRows[0].map((row) => renderSeats(row))}
-          </div>
+        <div className="w-full overflow-x-auto pb-2">
+          <div className="min-w-max mx-auto flex flex-col items-center mt-2 text-xs text-gray-300">
+            <div className="grid grid-cols-2 gap-6 md:gap-4 mb-8">
+              {groupRows[0].map((row) => renderSeats(row))}
+            </div>
 
-          <div className="space-y-4">
-            {groupRows.slice(1).map((pair) => (
-              <div key={pair.join("-")} className="flex gap-8 md:gap-4">
-                {pair.map((row) => renderSeats(row))}
-              </div>
-            ))}
+            <div className="space-y-4">
+              {groupRows.slice(1).map((pair) => (
+                <div key={pair.join("-")} className="flex gap-6 md:gap-4">
+                  {pair.map((row) => renderSeats(row))}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 

@@ -39,15 +39,27 @@ app.use(
 
 app.use(express.json());
 
-// Inngest event-driven automation endpoint
-app.use(
-  "/api/inngest",
-  serve({
-    client: inngest,
-    functions: inngestFunctions,
-    signingKey: env.INNGEST_SIGNING_KEY || undefined,
-  })
-);
+// Inngest event-driven automation endpoint (activates when INNGEST_SIGNING_KEY or INNGEST_DEV is set)
+if (env.INNGEST_SIGNING_KEY || process.env.INNGEST_DEV) {
+  app.use(
+    "/api/inngest",
+    serve({
+      client: inngest,
+      functions: inngestFunctions,
+      signingKey: env.INNGEST_SIGNING_KEY || undefined,
+    })
+  );
+} else {
+  app.all("/api/inngest", (_req, res) =>
+    res.json({
+      ok: true,
+      mode: "fallback",
+      functions: inngestFunctions.length,
+      message:
+        "Running in local fallback mode. Add INNGEST_SIGNING_KEY and INNGEST_EVENT_KEY to enable Inngest Cloud workflows.",
+    })
+  );
+}
 
 app.get("/", (_req, res) => res.json({ service: "filmdoor-api", ok: true }));
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
