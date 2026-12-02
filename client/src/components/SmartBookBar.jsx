@@ -11,6 +11,12 @@ import { publicApi } from "../lib/api";
 import { dateFormat } from "../lib/dateFormat";
 import { formatPrice } from "../lib/formatPrice";
 
+const ZONE_LABELS = {
+  front: "Front Saver",
+  center: "Standard",
+  back: "VIP Recliner",
+};
+
 const EXAMPLES = [
   "Horror or thriller tonight in London for 2, back seats",
   "Family movie tomorrow afternoon in Manchester under £40",
@@ -156,10 +162,27 @@ const SmartBookBar = ({ compact = false, onNavigate }) => {
                           {dateFormat(pick.showDateTime)}
                         </span>
                         <span>
-                          Est. {currency}
-                          {formatPrice(pick.estimatedTotal)} ({pick.partySize}{" "}
-                          {pick.partySize === 1 ? "seat" : "seats"},{" "}
-                          {pick.zone})
+                          {pick.partySize ? (
+                            <>
+                              Est. {currency}
+                              {formatPrice(pick.estimatedTotal)} (
+                              {pick.partySize}{" "}
+                              {pick.partySize === 1 ? "seat" : "seats"}
+                              {pick.zone && ZONE_LABELS[pick.zone]
+                                ? `, ${ZONE_LABELS[pick.zone]}`
+                                : ""}
+                              )
+                            </>
+                          ) : (
+                            <>
+                              {currency}
+                              {formatPrice(pick.unitPrice ?? pick.showPrice)} /
+                              seat
+                              {pick.zone && ZONE_LABELS[pick.zone]
+                                ? ` (${ZONE_LABELS[pick.zone]})`
+                                : ""}
+                            </>
+                          )}
                         </span>
                         <span>{pick.availableCount} open</span>
                       </div>

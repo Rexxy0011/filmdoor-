@@ -68,17 +68,15 @@ const SeatLayout = () => {
   const [submitting, setSubmitting] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
 
-  // Smart Auto-Picker controls (unselected until user picks or arrives via Quick Find)
-  const hasDeepLinkPick = initialAutoPick >= 1 && initialAutoPick <= 5;
+  // Smart Auto-Picker controls (only auto-pick on arrival when both count and tier were specified)
+  const hasDeepLinkCount = initialAutoPick >= 1 && initialAutoPick <= 5;
   const [partySize, setPartySize] = useState(
-    hasDeepLinkPick ? String(initialAutoPick) : ""
+    hasDeepLinkCount ? String(initialAutoPick) : ""
   );
-  const [zone, setZone] = useState(
-    hasDeepLinkPick ? validDeepLinkZone || "center" : validDeepLinkZone
-  );
+  const [zone, setZone] = useState(validDeepLinkZone);
   const pendingAutoPickRef = useRef(
-    hasDeepLinkPick
-      ? { count: initialAutoPick, zone: validDeepLinkZone || "center" }
+    hasDeepLinkCount && validDeepLinkZone
+      ? { count: initialAutoPick, zone: validDeepLinkZone }
       : null
   );
 

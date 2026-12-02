@@ -16,12 +16,14 @@ const RECOMMENDATION_SCHEMA = {
   properties: {
     partySize: {
       type: "integer",
-      description: "Number of tickets requested by user (1 to 5, default 2)",
+      description:
+        "Exact number of tickets requested by user (1 to 5). Return 0 if the user did NOT mention a group size or number of people.",
     },
     zone: {
       type: "string",
-      enum: ["center", "back", "front"],
-      description: "Preferred seating zone inferred from prompt, default center",
+      enum: ["front", "center", "back", "unspecified"],
+      description:
+        "Preferred seating tier requested by user (front = Front Saver, center = Standard, back = VIP Recliner). Return 'unspecified' if the user did NOT mention a seat position or tier.",
     },
     summary: {
       type: "string",
@@ -49,14 +51,14 @@ const RECOMMENDATION_SCHEMA = {
   required: ["partySize", "zone", "summary", "picks"],
 };
 
-function clampPartySize(n) {
+function parsePartySize(n) {
   const num = Number(n);
-  if (!Number.isFinite(num)) return 2;
+  if (!Number.isFinite(num) || num < 1) return null;
   return Math.max(1, Math.min(5, Math.round(num)));
 }
 
 function normalizeZone(z) {
-  return ["center", "back", "front"].includes(z) ? z : "center";
+  return ["center", "back", "front"].includes(z) ? z : null;
 }
 
 /**
@@ -65,8 +67,8 @@ function normalizeZone(z) {
 function fallbackRecommend({ query, catalog }) {
   const q = query.toLowerCase();
 
-  // Extract party size
-  let partySize = 2;
+  // Extract party size only when explicitly requested
+  let partySize = null;
   const partyMatch =
     /\b([1-5])\s*(?:people|friends|tickets|seats|guests|of us|persons)\b/.exec(
       q
@@ -74,12 +76,12 @@ function fallbackRecommend({ query, catalog }) {
   if (partyMatch) partySize = Number(partyMatch[1]);
   else if (/\b(solo|alone|just me|1 person)\b/.test(q)) partySize = 1;
   else if (/\b(date|couple|two of us)\b/.test(q)) partySize = 2;
-  else if (/\bfamily\b/.test(q)) partySize = 4;
 
-  // Extract zone
-  let zone = "center";
-  if (/\b(back|vip|rear)\b/.test(q)) zone = "back";
-  else if (/\b(front|close)\b/.test(q)) zone = "front";
+  // Extract zone only when explicitly requested
+  let zone = null;
+  if (/\b(back|vip|rear|recliner)\b/.test(q)) zone = "back";
+  else if (/\b(front|close|saver)\b/.test(q)) zone = "front";
+  else if (/\b(center|centre|middle|standard)\b/.test(q)) zone = "center";
 
   // Extract budget (total)
   const budgetMatch =
@@ -136,11 +138,12 @@ function fallbackRecommend({ query, catalog }) {
     .filter(([, terms]) => terms.some((t) => q.includes(t)))
     .flatMap(([, terms]) => terms);
 
+  const effectiveCount = partySize || 1;
   const scored = catalog
-    .filter((item) => item.availableCount >= partySize)
+    .filter((item) => item.availableCount >= effectiveCount)
     .map((item) => {
       let score = 0;
-      const total = item.showPrice * partySize;
+      const total = item.showPrice * effectiveCount;
       const dt = new Date(item.showDateTime);
       const hour = dt.getHours();
       const hay = `${item.title} ${item.genres.join(" ")} ${item.overview}`.toLowerCase();
@@ -196,7 +199,11 @@ function fallbackRecommend({ query, catalog }) {
     if (item.genres.length) parts.push(item.genres.slice(0, 2).join(" / "));
     if (item.voteAverage) parts.push(`rated ${item.voteAverage.toFixed(1)}`);
     if (item.runtime) parts.push(`${Math.floor(item.runtime / 60)}h ${item.runtime % 60}m`);
-    parts.push(`${currencySymbol}${total.toFixed(2)} total for ${partySize}`);
+    parts.push(
+      partySize
+        ? `${currencySymbol}${total.toFixed(2)} total for ${partySize}`
+        : `${currencySymbol}${item.showPrice.toFixed(2)} per seat`
+    );
     top.push({
       showId: item.showId,
       reason: `${parts.join(", ")}. ${item.availableCount} open seats.`,
@@ -207,9 +214,11 @@ function fallbackRecommend({ query, catalog }) {
   return {
     partySize,
     zone,
-    summary: `Found ${top.length} bookable showtime(s) matched for ${partySize} ${
-      partySize === 1 ? "seat" : "seats"
-    } (${zone} zone).`,
+    summary: partySize
+      ? `Found ${top.length} bookable showtime(s) for ${partySize} ${
+          partySize === 1 ? "seat" : "seats"
+        }.`
+      : `Found ${top.length} matching upcoming showtime(s).`,
     picks: top,
     poweredBy: "smart-matcher",
   };
@@ -283,7 +292,7 @@ export async function recommendShows({ query, catalog, nowIso }) {
             model,
             store: false,
             system_instruction:
-              "You are FilmDoor's movie booking assistant. Pick 1 to 3 best-matching bookable shows strictly from the provided JSON catalog based on the user's cinema or city preference, genre, runtime, date/time, budget, and party size. Never invent showIds. Prefer distinct movies. Never use em-dashes or en-dashes. Keep reasons short, factual, and direct.",
+              "You are FilmDoor's movie booking assistant. Pick 1 to 3 best-matching bookable shows strictly from the provided JSON catalog based on the user's cinema or city preference, genre, runtime, date/time, budget, and party size. Never invent showIds. Prefer distinct movies. Do NOT assume 2 seats if the user did not mention a group size or number of people (return partySize: 0). Return zone: 'unspecified' if the user did not mention a seat position or tier. When partySize is 0, evaluate budgets per single ticket. Never use em-dashes or en-dashes. Keep reasons short, factual, and direct.",
             input: JSON.stringify({
               currentTime: nowIso,
               userRequest: query,
@@ -318,7 +327,7 @@ export async function recommendShows({ query, catalog, nowIso }) {
     }
 
     return {
-      partySize: clampPartySize(parsed.partySize),
+      partySize: parsePartySize(parsed.partySize),
       zone: normalizeZone(parsed.zone),
       summary:
         parsed.summary ||

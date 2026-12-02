@@ -33,8 +33,8 @@ aiRouter.post("/recommend", async (req, res, next) => {
 
     if (showSnap.empty) {
       return res.json({
-        partySize: 2,
-        zone: "center",
+        partySize: null,
+        zone: null,
         summary: "No upcoming showtimes are scheduled yet.",
         picks: [],
         poweredBy: "none",
@@ -96,18 +96,25 @@ aiRouter.post("/recommend", async (req, res, next) => {
       .map((p) => {
         const c = catalogByShowId[p.showId];
         if (!c) return null;
-        const unitPrice = getZonePrice(result.zone, c.showPrice);
+        const unitPrice = result.zone
+          ? getZonePrice(result.zone, c.showPrice)
+          : c.showPrice;
+        const params = new URLSearchParams({
+          showId: c.showId,
+          theater: c.theaterId,
+        });
+        if (result.partySize) params.set("autoPick", String(result.partySize));
+        if (result.zone) params.set("zone", result.zone);
         return {
           ...c,
           reason: p.reason,
           partySize: result.partySize,
           zone: result.zone,
-          estimatedTotal: Number((unitPrice * result.partySize).toFixed(2)),
-          bookingUrl: `/movies/${c.movieId}/${c.dateKey}?showId=${encodeURIComponent(
-            c.showId
-          )}&theater=${encodeURIComponent(c.theaterId)}&autoPick=${
-            result.partySize
-          }&zone=${result.zone}`,
+          unitPrice: Number(unitPrice.toFixed(2)),
+          estimatedTotal: result.partySize
+            ? Number((unitPrice * result.partySize).toFixed(2))
+            : null,
+          bookingUrl: `/movies/${c.movieId}/${c.dateKey}?${params.toString()}`,
         };
       })
       .filter(Boolean);
