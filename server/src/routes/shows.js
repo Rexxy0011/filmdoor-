@@ -12,6 +12,12 @@ import {
 
 export const showsRouter = Router();
 
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const moviesCache = { data: null, expiresAt: 0 };
+const theaterMoviesCache = new Map();
+const trailersCache = { data: null, expiresAt: 0 };
+const upcomingCache = { data: null, expiresAt: 0 };
+
 function toLocalDateKey(dt) {
   const y = dt.getFullYear();
   const m = String(dt.getMonth() + 1).padStart(2, "0");
@@ -19,29 +25,55 @@ function toLocalDateKey(dt) {
   return `${y}-${m}-${d}`;
 }
 
+async function getAllMoviesCached() {
+  if (moviesCache.data && Date.now() < moviesCache.expiresAt) {
+    return moviesCache.data;
+  }
+  const snap = await movies().get();
+  const list = snap.docs.map((s) => ({ _id: s.id, ...s.data() }));
+  moviesCache.data = list;
+  moviesCache.expiresAt = Date.now() + CACHE_TTL_MS;
+  return list;
+}
+
 async function getActiveMovies(theaterId = null) {
-  const now = new Date();
-  const snap = await shows().where("showDateTime", ">", now).get();
-  const docs =
-    theaterId && isValidTheaterId(theaterId)
-      ? snap.docs.filter(
-          (d) => resolveShowTheater(d.data()).theaterId === theaterId
-        )
-      : snap.docs;
-  const movieIds = [...new Set(docs.map((d) => d.data().movie))];
-  if (!movieIds.length) return [];
-  const movieSnaps = await Promise.all(
-    movieIds.map((id) => movies().doc(id).get())
-  );
-  return movieSnaps
-    .filter((s) => s.exists)
-    .map((s) => ({ _id: s.id, ...s.data() }));
+  const allMovies = await getAllMoviesCached();
+  if (!theaterId || !isValidTheaterId(theaterId)) {
+    return allMovies;
+  }
+  const cached = theaterMoviesCache.get(theaterId);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data;
+  }
+  const now = Date.now();
+  const snap = await shows()
+    .where("theaterId", "==", theaterId)
+    .select("movie", "showDateTime")
+    .get();
+  const activeIds = new Set();
+  for (const d of snap.docs) {
+    const data = d.data();
+    const dt = data.showDateTime?.toDate
+      ? data.showDateTime.toDate()
+      : new Date(data.showDateTime);
+    if (dt.getTime() > now) activeIds.add(data.movie);
+  }
+  const filtered = allMovies.filter((m) => activeIds.has(m._id));
+  theaterMoviesCache.set(theaterId, {
+    data: filtered,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+  });
+  return filtered;
 }
 
 showsRouter.get("/", async (req, res, next) => {
   try {
     const theater = req.query.theater ? String(req.query.theater).trim() : null;
     const out = await getActiveMovies(theater);
+    res.setHeader(
+      "Cache-Control",
+      "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+    );
     res.json({ shows: out, theaters: THEATERS });
   } catch (e) {
     next(e);
@@ -50,7 +82,20 @@ showsRouter.get("/", async (req, res, next) => {
 
 showsRouter.get("/upcoming", async (_req, res, next) => {
   try {
+    if (upcomingCache.data && Date.now() < upcomingCache.expiresAt) {
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=300, s-maxage=600, stale-while-revalidate=1200"
+      );
+      return res.json({ movies: upcomingCache.data });
+    }
     const list = await upcoming();
+    upcomingCache.data = list;
+    upcomingCache.expiresAt = Date.now() + 10 * 60 * 1000;
+    res.setHeader(
+      "Cache-Control",
+      "public, max-age=300, s-maxage=600, stale-while-revalidate=1200"
+    );
     res.json({ movies: list });
   } catch (e) {
     next(e);
@@ -59,6 +104,13 @@ showsRouter.get("/upcoming", async (_req, res, next) => {
 
 showsRouter.get("/trailers", async (_req, res, next) => {
   try {
+    if (trailersCache.data && Date.now() < trailersCache.expiresAt) {
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=300, s-maxage=600, stale-while-revalidate=1200"
+      );
+      return res.json({ trailers: trailersCache.data });
+    }
     const TARGET_TRAILERS = 15;
     const active = await getActiveMovies();
     const enriched = await Promise.all(
@@ -117,7 +169,14 @@ showsRouter.get("/trailers", async (_req, res, next) => {
       }
     }
 
-    res.json({ trailers: trailers.slice(0, TARGET_TRAILERS) });
+    const finalTrailers = trailers.slice(0, TARGET_TRAILERS);
+    trailersCache.data = finalTrailers;
+    trailersCache.expiresAt = Date.now() + 10 * 60 * 1000;
+    res.setHeader(
+      "Cache-Control",
+      "public, max-age=300, s-maxage=600, stale-while-revalidate=1200"
+    );
+    res.json({ trailers: finalTrailers });
   } catch (e) {
     next(e);
   }

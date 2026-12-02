@@ -6,6 +6,9 @@ import { recommendShows } from "../services/gemini.js";
 
 export const aiRouter = Router();
 
+const AI_CATALOG_TTL_MS = 60 * 1000;
+let catalogCache = { data: null, byId: null, expiresAt: 0 };
+
 function toLocalDateKey(dt) {
   const y = dt.getFullYear();
   const m = String(dt.getMonth() + 1).padStart(2, "0");
@@ -26,64 +29,71 @@ aiRouter.post("/recommend", async (req, res, next) => {
     }
 
     const now = new Date();
-    const showSnap = await shows()
-      .where("showDateTime", ">", now)
-      .orderBy("showDateTime", "asc")
-      .get();
+    let catalog = catalogCache.data;
+    let catalogByShowId = catalogCache.byId;
 
-    if (showSnap.empty) {
-      return res.json({
-        partySize: null,
-        zone: null,
-        summary: "No upcoming showtimes are scheduled yet.",
-        picks: [],
-        poweredBy: "none",
-      });
-    }
+    if (!catalog || Date.now() >= catalogCache.expiresAt) {
+      const [showSnap, movieSnap] = await Promise.all([
+        shows().where("showDateTime", ">", now).orderBy("showDateTime", "asc").get(),
+        movies().get(),
+      ]);
 
-    const movieIds = [...new Set(showSnap.docs.map((d) => d.data().movie))];
-    const movieSnaps = await Promise.all(
-      movieIds.map((id) => movies().doc(id).get())
-    );
-    const movieById = Object.fromEntries(
-      movieSnaps.filter((s) => s.exists).map((s) => [s.id, { _id: s.id, ...s.data() }])
-    );
+      if (showSnap.empty) {
+        return res.json({
+          partySize: null,
+          zone: null,
+          summary: "No upcoming showtimes are scheduled yet.",
+          picks: [],
+          poweredBy: "none",
+        });
+      }
 
-    const catalog = [];
-    const catalogByShowId = {};
-    for (const doc of showSnap.docs) {
-      const s = doc.data();
-      const movie = movieById[s.movie];
-      if (!movie) continue;
-      const dt = s.showDateTime?.toDate
-        ? s.showDateTime.toDate()
-        : new Date(s.showDateTime);
-      const dateKey = toLocalDateKey(dt);
-      const localTime = dt.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      });
-      const theater = resolveShowTheater(s);
-      const entry = {
-        showId: doc.id,
-        movieId: movie._id,
-        title: movie.title,
-        poster_path: movie.poster_path,
-        backdrop_path: movie.backdrop_path,
-        genres: (movie.genres || []).map((g) => g.name),
-        voteAverage: movie.vote_average || 0,
-        runtime: movie.runtime || null,
-        overview: movie.overview || "",
-        showDateTime: dt.toISOString(),
-        dateKey,
-        localTime,
-        showPrice: s.showPrice,
-        availableCount: countAvailableSeats(s.occupiedSeats),
-        ...theater,
+      const movieById = Object.fromEntries(
+        movieSnap.docs.map((s) => [s.id, { _id: s.id, ...s.data() }])
+      );
+
+      catalog = [];
+      catalogByShowId = {};
+      for (const doc of showSnap.docs) {
+        const s = doc.data();
+        const movie = movieById[s.movie];
+        if (!movie) continue;
+        const dt = s.showDateTime?.toDate
+          ? s.showDateTime.toDate()
+          : new Date(s.showDateTime);
+        const dateKey = toLocalDateKey(dt);
+        const localTime = dt.toLocaleTimeString("en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        });
+        const theater = resolveShowTheater(s);
+        const entry = {
+          showId: doc.id,
+          movieId: movie._id,
+          title: movie.title,
+          poster_path: movie.poster_path,
+          backdrop_path: movie.backdrop_path,
+          genres: (movie.genres || []).map((g) => g.name),
+          voteAverage: movie.vote_average || 0,
+          runtime: movie.runtime || null,
+          overview: movie.overview || "",
+          showDateTime: dt.toISOString(),
+          dateKey,
+          localTime,
+          showPrice: s.showPrice,
+          availableCount: countAvailableSeats(s.occupiedSeats),
+          ...theater,
+        };
+        catalog.push(entry);
+        catalogByShowId[doc.id] = entry;
+      }
+
+      catalogCache = {
+        data: catalog,
+        byId: catalogByShowId,
+        expiresAt: Date.now() + AI_CATALOG_TTL_MS,
       };
-      catalog.push(entry);
-      catalogByShowId[doc.id] = entry;
     }
 
     const result = await recommendShows({

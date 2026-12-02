@@ -174,14 +174,19 @@ const SeatLayout = () => {
       .then(applySeatUpdate)
       .catch(() => {});
 
+    let sseOpen = false;
     const poll = setInterval(() => {
+      if (sseOpen) return;
       publicApi(`/api/shows/seats/${showId}`)
         .then(applySeatUpdate)
         .catch(() => {});
-    }, 6000);
+    }, 15000);
 
     const es = new EventSource(`${API_BASE}/api/shows/seats/${showId}/stream`);
-    es.onopen = () => setLiveConnected(true);
+    es.onopen = () => {
+      sseOpen = true;
+      setLiveConnected(true);
+    };
     es.onmessage = (evt) => {
       try {
         const parsed = JSON.parse(evt.data);
@@ -190,7 +195,10 @@ const SeatLayout = () => {
         // ignore malformed ping
       }
     };
-    es.onerror = () => setLiveConnected(false);
+    es.onerror = () => {
+      sseOpen = false;
+      setLiveConnected(false);
+    };
 
     return () => {
       clearInterval(poll);
