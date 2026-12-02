@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ReactPlayer from "react-player";
 import BlurCircle from "./BlurCircle";
@@ -10,6 +10,12 @@ const TrailersSection = () => {
   const navigate = useNavigate();
   const [trailers, setTrailers] = useState(dummyTrailers);
   const [currentTrailer, setCurrentTrailer] = useState(dummyTrailers[0]);
+  const [playing, setPlaying] = useState(false);
+
+  const playerWrapRef = useRef(null);
+  const playingRef = useRef(false);
+  const isVisibleRef = useRef(false);
+  const autoPausedRef = useRef(false);
 
   useEffect(() => {
     publicApi("/api/shows/trailers")
@@ -21,6 +27,56 @@ const TrailersSection = () => {
       })
       .catch(() => {});
   }, []);
+
+  // Auto-pause when scrolling past the trailer, and resume when scrolling back
+  useEffect(() => {
+    const el = playerWrapRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const visible = entry.isIntersecting;
+        isVisibleRef.current = visible;
+        if (!visible) {
+          if (playingRef.current) {
+            autoPausedRef.current = true;
+            setPlaying(false);
+          }
+        } else if (autoPausedRef.current && document.visibilityState === "visible") {
+          autoPausedRef.current = false;
+          setPlaying(true);
+        }
+      },
+      { threshold: 0.25 }
+    );
+
+    observer.observe(el);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        if (playingRef.current) {
+          autoPausedRef.current = true;
+          setPlaying(false);
+        }
+      } else if (autoPausedRef.current && isVisibleRef.current) {
+        autoPausedRef.current = false;
+        setPlaying(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
+
+  const handleSelectTrailer = (trailer) => {
+    autoPausedRef.current = false;
+    setCurrentTrailer(trailer);
+    playingRef.current = true;
+    setPlaying(true);
+  };
 
   return (
     <div className="px-6 md:px-16 lg:px-24 xl:px-44 py-20 overflow-hidden">
@@ -51,7 +107,7 @@ const TrailersSection = () => {
         )}
       </div>
 
-      <div className="relative mt-6 max-w-[960px] mx-auto">
+      <div ref={playerWrapRef} className="relative mt-6 max-w-[960px] mx-auto">
         <BlurCircle top="-100px" right="-100px" />
 
         {currentTrailer && (
@@ -59,6 +115,24 @@ const TrailersSection = () => {
             <ReactPlayer
               key={currentTrailer.videoUrl}
               src={currentTrailer.videoUrl}
+              playing={playing}
+              onPlay={() => {
+                playingRef.current = true;
+                autoPausedRef.current = false;
+                setPlaying(true);
+              }}
+              onPause={() => {
+                playingRef.current = false;
+                setPlaying(false);
+                if (isVisibleRef.current && document.visibilityState === "visible") {
+                  autoPausedRef.current = false;
+                }
+              }}
+              onEnded={() => {
+                playingRef.current = false;
+                autoPausedRef.current = false;
+                setPlaying(false);
+              }}
               width="100%"
               height="100%"
               controls
@@ -73,7 +147,7 @@ const TrailersSection = () => {
           return (
             <div
               key={trailer.videoUrl}
-              onClick={() => setCurrentTrailer(trailer)}
+              onClick={() => handleSelectTrailer(trailer)}
               className={`relative hover:-translate-y-1 duration-300 transition cursor-pointer rounded-lg overflow-hidden border-2 ${
                 active ? "border-[#F84565]" : "border-transparent"
               }`}
