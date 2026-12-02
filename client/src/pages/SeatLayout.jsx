@@ -471,8 +471,8 @@ const SeatLayout = () => {
                 onChange={(e) => setZone(e.target.value)}
                 className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
               >
-                <option value="center">Center Standard</option>
-                <option value="back">Back VIP</option>
+                <option value="center">Standard</option>
+                <option value="back">VIP Recliner</option>
                 <option value="front">Front Saver</option>
               </select>
             </div>
