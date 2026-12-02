@@ -11,6 +11,7 @@ import {
 import isoTimeFormat from "../lib/isoTimeFormat";
 import BlurCircle from "../components/BlurCircle";
 import Loading from "../components/Loading";
+import ModernSelect from "../components/ModernSelect";
 import toast from "react-hot-toast";
 import { API_BASE, publicApi, useApi } from "../lib/api";
 import { findBestSeats } from "../lib/seatPicker";
@@ -434,17 +435,17 @@ const SeatLayout = () => {
               <p className="text-[11px] uppercase tracking-wider text-gray-400 mb-1.5">
                 Cinema
               </p>
-              <select
+              <ModernSelect
+                fullWidth
                 value={selectedTheater}
-                onChange={(e) => handleTheaterChange(e.target.value)}
-                className="w-full bg-[#18181B] border border-[#F84565]/30 rounded-md px-2.5 py-2 text-xs text-white outline-none focus:border-[#F84565]"
-              >
-                {theaters.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.city} · {t.shortName}
-                  </option>
-                ))}
-              </select>
+                onChange={handleTheaterChange}
+                placeholder="Select cinema"
+                options={theaters.map((t) => ({
+                  value: t.id,
+                  label: `${t.city} · ${t.shortName}`,
+                  sublabel: t.address,
+                }))}
+              />
               {activeTheater?.address && (
                 <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">
                   {activeTheater.address}
@@ -607,35 +608,57 @@ const SeatLayout = () => {
         {selectedTime && availableCount > 0 && (
           <div className="w-full max-w-xl mb-6 p-4 rounded-xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium text-gray-200">Best Seats:</span>
-              <select
+              <span className="font-medium text-gray-200 mr-1">Best Seats</span>
+              <ModernSelect
                 value={partySize}
-                onChange={(e) => setPartySize(e.target.value)}
-                className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
-              >
-                <option value="">Select seats</option>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <option key={n} value={n}>
-                    {n} {n === 1 ? "Seat" : "Seats"}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={setPartySize}
+                placeholder="Select seats"
+                options={[1, 2, 3, 4, 5].map((n) => ({
+                  value: String(n),
+                  label: `${n} ${n === 1 ? "Seat" : "Seats"}`,
+                }))}
+              />
+              <ModernSelect
                 value={zone}
-                onChange={(e) => setZone(e.target.value)}
-                className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
-              >
-                <option value="">Select tier</option>
-                <option value="front">Front Saver</option>
-                <option value="center">Standard</option>
-                <option value="back">VIP Recliner</option>
-              </select>
+                onChange={setZone}
+                placeholder="Select tier"
+                options={[
+                  {
+                    value: "front",
+                    label: "Front Saver",
+                    sublabel: "Rows A, B",
+                    meta:
+                      frontPrice != null
+                        ? `${currency}${formatPrice(frontPrice)}`
+                        : null,
+                  },
+                  {
+                    value: "center",
+                    label: "Standard",
+                    sublabel: "Rows C to H",
+                    meta:
+                      standardPrice != null
+                        ? `${currency}${formatPrice(standardPrice)}`
+                        : null,
+                  },
+                  {
+                    value: "back",
+                    label: "VIP Recliner",
+                    sublabel: "Rows I, J",
+                    accent: "vip",
+                    meta:
+                      vipPrice != null
+                        ? `${currency}${formatPrice(vipPrice)}`
+                        : null,
+                  },
+                ]}
+              />
             </div>
             <button
               type="button"
               disabled={!partySize || !zone}
               onClick={handleAutoPick}
-              className="px-4 py-1.5 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-4 py-2 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Auto-Pick Best Seats
             </button>

@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { CheckIcon, XIcon, PlusIcon } from "lucide-react";
 import Title from "./Title";
 import Loading from "../../components/Loading";
+import ModernSelect from "../../components/ModernSelect";
 import { useApi } from "../../lib/api";
 import { THEATERS, getTheaterById } from "../../lib/theaters";
 
@@ -119,38 +120,36 @@ const AddShows = () => {
 
       <div className="mt-8 grid gap-6 md:grid-cols-2 max-w-3xl">
         <div>
-          <label className="text-sm text-gray-300">Cinema</label>
-          <select
+          <label className="text-sm text-gray-300 block mb-1">Cinema</label>
+          <ModernSelect
+            fullWidth
             value={theaterId}
-            onChange={(e) => {
-              setTheaterId(e.target.value);
+            onChange={(val) => {
+              setTheaterId(val);
               setScreen("Screen 1");
             }}
-            className="mt-1 w-full bg-[#1f1f26] border border-gray-700 rounded-md px-3 py-2 text-white"
-          >
-            {THEATERS.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} ({t.city})
-              </option>
-            ))}
-          </select>
+            options={THEATERS.map((t) => ({
+              value: t.id,
+              label: t.name,
+              sublabel: t.address,
+              meta: t.city,
+            }))}
+          />
         </div>
         <div>
-          <label className="text-sm text-gray-300">Screen</label>
-          <select
+          <label className="text-sm text-gray-300 block mb-1">Screen</label>
+          <ModernSelect
+            fullWidth
             value={screen}
-            onChange={(e) => setScreen(e.target.value)}
-            className="mt-1 w-full bg-[#1f1f26] border border-gray-700 rounded-md px-3 py-2 text-white"
-          >
-            {Array.from(
+            onChange={setScreen}
+            options={Array.from(
               { length: getTheaterById(theaterId).screens },
-              (_, i) => `Screen ${i + 1}`
-            ).map((sc) => (
-              <option key={sc} value={sc}>
-                {sc}
-              </option>
-            ))}
-          </select>
+              (_, i) => ({
+                value: `Screen ${i + 1}`,
+                label: `Screen ${i + 1}`,
+              })
+            )}
+          />
         </div>
         <div>
           <label className="text-sm text-gray-300">Show Price ({currency})</label>
