@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { env } from "../config/env.js";
+import { getSeatTier, getSeatPrice } from "../lib/seats.js";
 
 let stripeClient = null;
 
@@ -18,13 +19,12 @@ function getStripe() {
 
 export async function createCheckoutSession({
   booking,
+  basePrice,
   email,
   movie,
   showDateTime,
 }) {
   const stripe = getStripe();
-  const seatCount = booking.bookedSeats.length;
-  const unitAmount = Math.round((booking.amount / seatCount) * 100);
   // Stripe requires Checkout Session expires_at to be at least 30 minutes from now
   const expiresMinutes = Math.max(30, env.UNPAID_BOOKING_TTL_MINUTES);
   const expiresAt = Math.floor(Date.now() / 1000) + expiresMinutes * 60;
@@ -43,26 +43,63 @@ export async function createCheckoutSession({
     ? [movie.poster_path]
     : undefined;
 
+  // Group seats by pricing tier so Stripe Checkout itemizes Front Saver / Standard / VIP cleanly
+  const grouped = new Map();
+  if (basePrice != null) {
+    for (const s of booking.bookedSeats) {
+      const tier = getSeatTier(s);
+      const price = getSeatPrice(s, basePrice);
+      if (!grouped.has(tier.key)) {
+        grouped.set(tier.key, { tier, price, seats: [] });
+      }
+      grouped.get(tier.key).seats.push(s);
+    }
+  }
+
+  const line_items =
+    grouped.size > 0
+      ? [...grouped.values()].map(({ tier, price, seats }) => ({
+          quantity: seats.length,
+          price_data: {
+            currency: env.STRIPE_CURRENCY,
+            unit_amount: Math.round(price * 100),
+            product_data: {
+              name: movie?.title
+                ? `${movie.title} (${tier.label})`
+                : `Movie Ticket (${tier.label})`,
+              description: `Seats: ${seats.join(", ")}${
+                formattedDate ? ` • ${formattedDate}` : ""
+              }`,
+              images,
+            },
+          },
+        }))
+      : [
+          {
+            quantity: booking.bookedSeats.length,
+            price_data: {
+              currency: env.STRIPE_CURRENCY,
+              unit_amount: Math.round(
+                (booking.amount / booking.bookedSeats.length) * 100
+              ),
+              product_data: {
+                name: movie?.title
+                  ? `${movie.title} (Movie Ticket)`
+                  : "Movie Ticket",
+                description: `Seats: ${booking.bookedSeats.join(", ")}${
+                  formattedDate ? ` • ${formattedDate}` : ""
+                }`,
+                images,
+              },
+            },
+          },
+        ];
+
   return stripe.checkout.sessions.create({
     mode: "payment",
     customer_email: email,
     expires_at: expiresAt,
-    line_items: [
-      {
-        quantity: seatCount,
-        price_data: {
-          currency: env.STRIPE_CURRENCY,
-          unit_amount: unitAmount,
-          product_data: {
-            name: movie?.title ? `${movie.title} (Movie Ticket)` : "Movie Ticket",
-            description: `Seats: ${booking.bookedSeats.join(", ")}${
-              formattedDate ? ` • ${formattedDate}` : ""
-            }`,
-            images,
-          },
-        },
-      },
-    ],
+    line_items,
     metadata: {
       bookingId: String(booking._id),
       showId: String(booking.show),

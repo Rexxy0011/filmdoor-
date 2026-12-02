@@ -20,6 +20,7 @@ import {
   SEAT_REGEX,
   buildSeatHoldUpdate,
   buildSeatUnset,
+  calculateSeatsTotal,
 } from "../lib/seats.js";
 import {
   markBookingPaid,
@@ -107,7 +108,7 @@ bookingsRouter.post("/", async (req, res, next) => {
       throw err;
     }
 
-    const amount = showData.showPrice * uniqueSeats.length;
+    const amount = calculateSeatsTotal(uniqueSeats, showData.showPrice);
     const bookingRef = bookings().doc();
     const bookingId = bookingRef.id;
     const bookingPayload = {
@@ -136,6 +137,7 @@ bookingsRouter.post("/", async (req, res, next) => {
           amount,
           bookedSeats: uniqueSeats,
         },
+        basePrice: showData.showPrice,
         email,
         movie,
         showDateTime: toDate(showData.showDateTime),
@@ -213,6 +215,7 @@ bookingsRouter.post("/:bookingId/pay", async (req, res, next) => {
         amount: b.amount,
         bookedSeats: b.bookedSeats,
       },
+      basePrice: showData.showPrice,
       email,
       movie,
       showDateTime: showDt,

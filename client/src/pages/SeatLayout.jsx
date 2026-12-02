@@ -15,6 +15,12 @@ import toast from "react-hot-toast";
 import { API_BASE, publicApi, useApi } from "../lib/api";
 import { findBestSeats } from "../lib/seatPicker";
 import { formatPrice } from "../lib/formatPrice";
+import {
+  calculateSeatsTotal,
+  getSeatPrice,
+  getSeatTier,
+  getTierPrice,
+} from "../lib/seatPricing";
 import { useAuth, useClerk } from "@clerk/clerk-react";
 
 const groupRows = [
@@ -242,44 +248,54 @@ const SeatLayout = () => {
     }
   };
 
-  const renderSeats = (row, count = 9) => (
-    <div key={row} className="flex gap-2 mt-2">
-      <div className="flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2">
-        {Array.from({ length: count }, (_, i) => {
-          const seatId = `${row}${i + 1}`;
-          const entry = occupiedSeats[seatId];
-          const isHeld = entry?.status === "held";
-          const taken = !!entry;
-          const selected = selectedSeats.includes(seatId);
-          return (
-            <button
-              key={seatId}
-              disabled={taken}
-              title={
-                isHeld
-                  ? "Held temporarily in checkout"
-                  : taken
-                  ? "Booked"
-                  : `Seat ${seatId}`
-              }
-              onClick={() => handleSeatClick(seatId)}
-              className={`h-8 w-8 flex-shrink-0 rounded border cursor-pointer transition ${
-                selected
-                  ? "bg-[#F84565] border-[#F84565] text-white"
-                  : isHeld
-                  ? "bg-amber-500/30 border-amber-400/60 text-amber-200 cursor-not-allowed"
-                  : taken
-                  ? "bg-gray-600 border-gray-600 text-gray-400 cursor-not-allowed"
-                  : "border-[#F84565]/60 hover:bg-[#F84565]/30"
-              }`}
-            >
-              {seatId}
-            </button>
-          );
-        })}
+  const renderSeats = (row, count = 9) => {
+    const isVipRow = row === "I" || row === "J";
+    return (
+      <div key={row} className="flex gap-2 mt-2">
+        <div className="flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2">
+          {Array.from({ length: count }, (_, i) => {
+            const seatId = `${row}${i + 1}`;
+            const entry = occupiedSeats[seatId];
+            const isHeld = entry?.status === "held";
+            const taken = !!entry;
+            const selected = selectedSeats.includes(seatId);
+            const tier = getSeatTier(seatId);
+            const seatPriceLabel =
+              showPrice != null
+                ? `, ${currency}${formatPrice(getSeatPrice(seatId, showPrice))}`
+                : "";
+            return (
+              <button
+                key={seatId}
+                disabled={taken}
+                title={
+                  isHeld
+                    ? "Held temporarily in checkout"
+                    : taken
+                    ? "Booked"
+                    : `${seatId} (${tier.label}${seatPriceLabel})`
+                }
+                onClick={() => handleSeatClick(seatId)}
+                className={`h-8 w-8 flex-shrink-0 rounded border cursor-pointer transition ${
+                  selected
+                    ? "bg-[#F84565] border-[#F84565] text-white"
+                    : isHeld
+                    ? "bg-amber-500/30 border-amber-400/60 text-amber-200 cursor-not-allowed"
+                    : taken
+                    ? "bg-gray-600 border-gray-600 text-gray-400 cursor-not-allowed"
+                    : isVipRow
+                    ? "border-[#D4AF37]/60 text-amber-100/90 hover:bg-[#D4AF37]/20"
+                    : "border-[#F84565]/60 hover:bg-[#F84565]/30"
+                }`}
+              >
+                {seatId}
+              </button>
+            );
+          })}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   if (loading) return <Loading />;
 
@@ -298,7 +314,12 @@ const SeatLayout = () => {
   }
 
   const totalAmount =
-    showPrice != null ? showPrice * selectedSeats.length : null;
+    showPrice != null ? calculateSeatsTotal(selectedSeats, showPrice) : null;
+  const frontPrice =
+    showPrice != null ? getTierPrice("front", showPrice) : null;
+  const standardPrice =
+    showPrice != null ? getTierPrice("standard", showPrice) : null;
+  const vipPrice = showPrice != null ? getTierPrice("vip", showPrice) : null;
 
   return (
     <div className="flex flex-col md:flex-row px-6 md:px-16 lg:px-40 pt-28 pb-16 md:pt-32">
@@ -347,25 +368,41 @@ const SeatLayout = () => {
           </div>
 
           {showPrice != null && (
-            <div className="mt-6 pt-4 border-t border-[#F84565]/20 text-sm space-y-1">
+            <div className="mt-6 pt-4 border-t border-[#F84565]/20 text-sm space-y-1.5">
               <div className="flex justify-between text-gray-300">
                 <span>Available Seats</span>
                 <span>{availableCount} / 90</span>
               </div>
-              <div className="flex justify-between text-gray-300">
-                <span>Ticket Price</span>
-                <span>
-                  {currency}
-                  {formatPrice(showPrice)}
-                </span>
+              <div className="pt-1 space-y-1 text-xs text-gray-400">
+                <div className="flex justify-between">
+                  <span>Front Saver (A, B)</span>
+                  <span className="text-gray-200">
+                    {currency}
+                    {formatPrice(frontPrice)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Standard (C to H)</span>
+                  <span className="text-gray-200">
+                    {currency}
+                    {formatPrice(standardPrice)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-amber-200/90">VIP Recliner (I, J)</span>
+                  <span className="text-amber-200/90">
+                    {currency}
+                    {formatPrice(vipPrice)}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between text-gray-300">
+              <div className="flex justify-between text-gray-300 pt-2 border-t border-white/10">
                 <span>Selected ({selectedSeats.length})</span>
                 <span className="truncate max-w-[140px]">
                   {selectedSeats.length ? selectedSeats.join(", ") : "None"}
                 </span>
               </div>
-              <div className="flex justify-between font-semibold text-white pt-1">
+              <div className="flex justify-between font-semibold text-white pt-0.5">
                 <span>Total</span>
                 <span>
                   {currency}
@@ -434,9 +471,9 @@ const SeatLayout = () => {
                 onChange={(e) => setZone(e.target.value)}
                 className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
               >
-                <option value="center">Center Sweet Spot</option>
+                <option value="center">Center Standard</option>
                 <option value="back">Back VIP</option>
-                <option value="front">Front Rows</option>
+                <option value="front">Front Saver</option>
               </select>
             </div>
             <button
@@ -455,7 +492,11 @@ const SeatLayout = () => {
         <div className="flex flex-wrap items-center justify-center gap-5 text-xs text-gray-300 mb-6">
           <span className="flex items-center gap-2">
             <span className="inline-block w-4 h-4 rounded border border-[#F84565]/60" />
-            Available
+            Standard
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded border border-[#D4AF37]/60" />
+            VIP
           </span>
           <span className="flex items-center gap-2">
             <span className="inline-block w-4 h-4 rounded bg-[#F84565]" />
@@ -473,16 +514,29 @@ const SeatLayout = () => {
 
         <div className="w-full overflow-x-auto pb-2">
           <div className="min-w-max mx-auto flex flex-col items-center mt-2 text-xs text-gray-300">
-            <div className="grid grid-cols-2 gap-6 md:gap-4 mb-8">
+            <p className="text-[10px] tracking-[0.18em] uppercase text-gray-500 mb-2">
+              Front Saver{frontPrice != null ? ` · ${currency}${formatPrice(frontPrice)}` : ""}
+            </p>
+            <div className="grid grid-cols-2 gap-6 md:gap-4 mb-7">
               {groupRows[0].map((row) => renderSeats(row))}
             </div>
 
-            <div className="space-y-4">
-              {groupRows.slice(1).map((pair) => (
+            <p className="text-[10px] tracking-[0.18em] uppercase text-gray-500 mb-2">
+              Standard{standardPrice != null ? ` · ${currency}${formatPrice(standardPrice)}` : ""}
+            </p>
+            <div className="space-y-4 mb-7">
+              {groupRows.slice(1, 4).map((pair) => (
                 <div key={pair.join("-")} className="flex gap-6 md:gap-4">
                   {pair.map((row) => renderSeats(row))}
                 </div>
               ))}
+            </div>
+
+            <p className="text-[10px] tracking-[0.18em] uppercase text-amber-200/70 mb-2">
+              VIP Recliner{vipPrice != null ? ` · ${currency}${formatPrice(vipPrice)}` : ""}
+            </p>
+            <div className="flex gap-6 md:gap-4">
+              {groupRows[4].map((row) => renderSeats(row))}
             </div>
           </div>
         </div>
