@@ -116,90 +116,95 @@ const SmartBookBar = ({ compact = false, onNavigate }) => {
 
       {result && (
         <div className="mt-5 space-y-3">
-          <p className="text-xs text-gray-300">{result.summary}</p>
-
           {result.picks?.length === 0 ? (
-            <p className="text-sm text-gray-400 py-2">
-              No matching upcoming showtimes found. Try a broader query.
-            </p>
+            <div className="p-4 rounded-lg bg-[#141418] border border-gray-800 text-sm text-gray-300">
+              <p>{result.summary || "No matching upcoming showtimes found."}</p>
+              <p className="text-xs text-gray-500 mt-1.5">
+                Try searching by genre, movie title, budget, time, or one of our
+                cinemas in London, Manchester, or Edinburgh.
+              </p>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3">
-              {result.picks.map((pick) => (
-                <div
-                  key={pick.showId}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 rounded-lg bg-[#141418] border border-gray-800 hover:border-gray-600 transition"
-                >
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <img
-                      src={pick.poster_path || pick.backdrop_path}
-                      alt={pick.title}
-                      className="w-14 h-20 object-cover rounded flex-shrink-0 bg-gray-900"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-semibold text-sm text-white truncate">
-                          {pick.title}
-                        </p>
-                        {pick.voteAverage > 0 && (
-                          <span className="flex items-center gap-1 text-xs text-gray-300">
-                            <StarIcon className="w-3 h-3 text-[#F84565] fill-[#F84565]" />
-                            {Number(pick.voteAverage).toFixed(1)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-300 mt-1">
-                        {pick.reason}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-400 mt-1.5">
-                        {pick.theaterName && (
-                          <span className="flex items-center gap-1 text-gray-300">
-                            <MapPinIcon className="w-3 h-3 text-[#F84565]" />
-                            {pick.theaterName}
-                          </span>
-                        )}
-                        <span className="flex items-center gap-1">
-                          <ClockIcon className="w-3 h-3" />
-                          {dateFormat(pick.showDateTime)}
-                        </span>
-                        <span>
-                          {pick.partySize ? (
-                            <>
-                              Est. {currency}
-                              {formatPrice(pick.estimatedTotal)} (
-                              {pick.partySize}{" "}
-                              {pick.partySize === 1 ? "seat" : "seats"}
-                              {pick.zone && ZONE_LABELS[pick.zone]
-                                ? `, ${ZONE_LABELS[pick.zone]}`
-                                : ""}
-                              )
-                            </>
-                          ) : (
-                            <>
-                              {currency}
-                              {formatPrice(pick.unitPrice ?? pick.showPrice)} /
-                              seat
-                              {pick.zone && ZONE_LABELS[pick.zone]
-                                ? ` (${ZONE_LABELS[pick.zone]})`
-                                : ""}
-                            </>
+            <>
+              <p className="text-xs text-gray-300">{result.summary}</p>
+              <div className="grid grid-cols-1 gap-3">
+                {result.picks.map((pick) => (
+                  <div
+                    key={pick.showId}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 rounded-lg bg-[#141418] border border-gray-800 hover:border-gray-600 transition"
+                  >
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <img
+                        src={pick.poster_path || pick.backdrop_path}
+                        alt={pick.title}
+                        className="w-14 h-20 object-cover rounded flex-shrink-0 bg-gray-900"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-semibold text-sm text-white truncate">
+                            {pick.title}
+                          </p>
+                          {pick.voteAverage > 0 && (
+                            <span className="flex items-center gap-1 text-xs text-gray-300">
+                              <StarIcon className="w-3 h-3 text-[#F84565] fill-[#F84565]" />
+                              {Number(pick.voteAverage).toFixed(1)}
+                            </span>
                           )}
-                        </span>
-                        <span>{pick.availableCount} open</span>
+                        </div>
+                        <p className="text-xs text-gray-300 mt-1">
+                          {pick.reason}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-400 mt-1.5">
+                          {pick.theaterName && (
+                            <span className="flex items-center gap-1 text-gray-300">
+                              <MapPinIcon className="w-3 h-3 text-[#F84565]" />
+                              {pick.theaterName}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1">
+                            <ClockIcon className="w-3 h-3" />
+                            {dateFormat(pick.showDateTime)}
+                          </span>
+                          <span>
+                            {pick.partySize ? (
+                              <>
+                                Est. {currency}
+                                {formatPrice(pick.estimatedTotal)} (
+                                {pick.partySize}{" "}
+                                {pick.partySize === 1 ? "seat" : "seats"}
+                                {pick.zone && ZONE_LABELS[pick.zone]
+                                  ? `, ${ZONE_LABELS[pick.zone]}`
+                                  : ""}
+                                )
+                              </>
+                            ) : (
+                              <>
+                                {currency}
+                                {formatPrice(pick.unitPrice ?? pick.showPrice)} /
+                                seat
+                                {pick.zone && ZONE_LABELS[pick.zone]
+                                  ? ` (${ZONE_LABELS[pick.zone]})`
+                                  : ""}
+                              </>
+                            )}
+                          </span>
+                          <span>{pick.availableCount} open</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => goBook(pick.bookingUrl)}
-                    className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition flex-shrink-0"
-                  >
-                    Pick Seats
-                    <ArrowRightIcon className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => goBook(pick.bookingUrl)}
+                      className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition flex-shrink-0"
+                    >
+                      Pick Seats
+                      <ArrowRightIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       )}
