@@ -49,6 +49,7 @@ app.use(
   })
 );
 
+app.get("/", (_req, res) => res.json({ service: "filmdoor-api", ok: true }));
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
 // Optional Vercel Cron / external trigger to expire stale unpaid seat holds
