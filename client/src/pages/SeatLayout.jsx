@@ -1,0 +1,498 @@
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { assets } from "../assets/assets";
+import {
+  ArrowRightIcon,
+  ClockIcon,
+  BellIcon,
+  BellOffIcon,
+  RadioIcon,
+} from "lucide-react";
+import isoTimeFormat from "../lib/isoTimeFormat";
+import BlurCircle from "../components/BlurCircle";
+import Loading from "../components/Loading";
+import toast from "react-hot-toast";
+import { API_BASE, publicApi, useApi } from "../lib/api";
+import { findBestSeats } from "../lib/seatPicker";
+import { formatPrice } from "../lib/formatPrice";
+import { useAuth, useClerk } from "@clerk/clerk-react";
+
+const groupRows = [
+  ["A", "B"],
+  ["C", "D"],
+  ["E", "F"],
+  ["G", "H"],
+  ["I", "J"],
+];
+
+const SeatLayout = () => {
+  const currency = import.meta.env.VITE_CURRENCY || "$";
+  const { id, date } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { isSignedIn } = useAuth();
+  const { openSignIn } = useClerk();
+  const api = useApi();
+
+  const initialShowId = searchParams.get("showId");
+  const initialAutoPick = Number(searchParams.get("autoPick")) || 0;
+  const initialZoneParam = searchParams.get("zone");
+  const initialZone = ["center", "back", "front"].includes(initialZoneParam)
+    ? initialZoneParam
+    : "center";
+
+  const [show, setShow] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [selectedTime, setSelectedTime] = useState(null);
+  const [occupiedSeats, setOccupiedSeats] = useState({});
+  const [availableCount, setAvailableCount] = useState(90);
+  const [showPrice, setShowPrice] = useState(null);
+  const [selectedSeats, setSelectedSeats] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
+
+  // Smart Auto-Picker controls
+  const [partySize, setPartySize] = useState(
+    initialAutoPick >= 1 && initialAutoPick <= 5 ? initialAutoPick : 2
+  );
+  const [zone, setZone] = useState(initialZone);
+  const pendingAutoPickRef = useRef(
+    initialAutoPick >= 1 && initialAutoPick <= 5
+      ? { count: initialAutoPick, zone: initialZone }
+      : null
+  );
+
+  // Waitlist state
+  const [onWaitlist, setOnWaitlist] = useState(false);
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    publicApi(`/api/shows/${id}`)
+      .then((d) => {
+        setShow(d);
+        const times = d.dateTime?.[date] || [];
+        const matched = initialShowId
+          ? times.find((t) => t.showId === initialShowId)
+          : null;
+        setSelectedTime(matched || times[0] || null);
+      })
+      .catch((e) => {
+        setShow(null);
+        setError(e.message || "Show not found");
+      })
+      .finally(() => setLoading(false));
+  }, [id, date, initialShowId]);
+
+  // Live SSE subscription backed by Firestore onSnapshot (with initial REST fallback)
+  useEffect(() => {
+    const showId = selectedTime?.showId;
+    if (!showId) {
+      setOccupiedSeats({});
+      setShowPrice(null);
+      setAvailableCount(90);
+      setLiveConnected(false);
+      return;
+    }
+
+    const applySeatUpdate = (data) => {
+      const nextOccupied = data.occupiedSeats || {};
+      setOccupiedSeats(nextOccupied);
+      if (typeof data.availableCount === "number") {
+        setAvailableCount(data.availableCount);
+      } else {
+        setAvailableCount(Math.max(0, 90 - Object.keys(nextOccupied).length));
+      }
+      if (data.showPrice != null) setShowPrice(data.showPrice);
+
+      // Auto-pick once if arriving from Smart Book Concierge deep link
+      if (pendingAutoPickRef.current) {
+        const { count, zone: targetZone } = pendingAutoPickRef.current;
+        pendingAutoPickRef.current = null;
+        const picked = findBestSeats(nextOccupied, count, targetZone);
+        if (picked) {
+          setSelectedSeats(picked);
+          toast.success(`Pre-picked best seats: ${picked.join(", ")}`);
+          return;
+        }
+      }
+
+      // Deselect any seat that someone else just locked or booked
+      setSelectedSeats((prev) => {
+        const stolen = prev.filter((s) => !!nextOccupied[s]);
+        if (stolen.length) {
+          toast(`Seat ${stolen.join(", ")} was just taken`);
+          return prev.filter((s) => !nextOccupied[s]);
+        }
+        return prev;
+      });
+    };
+
+    publicApi(`/api/shows/seats/${showId}`)
+      .then(applySeatUpdate)
+      .catch(() => {});
+
+    const es = new EventSource(`${API_BASE}/api/shows/seats/${showId}/stream`);
+    es.onopen = () => setLiveConnected(true);
+    es.onmessage = (evt) => {
+      try {
+        const parsed = JSON.parse(evt.data);
+        if (!parsed.error) applySeatUpdate(parsed);
+      } catch {
+        // ignore malformed ping
+      }
+    };
+    es.onerror = () => setLiveConnected(false);
+
+    return () => {
+      es.close();
+      setLiveConnected(false);
+    };
+  }, [selectedTime?.showId]);
+
+  useEffect(() => {
+    const showId = selectedTime?.showId;
+    if (!showId || !isSignedIn) {
+      setOnWaitlist(false);
+      return;
+    }
+    api(`/api/shows/${showId}/waitlist`)
+      .then((d) => setOnWaitlist(!!d.onWaitlist))
+      .catch(() => setOnWaitlist(false));
+  }, [selectedTime?.showId, isSignedIn, api]);
+
+  const handleSeatClick = (seatId) => {
+    if (!selectedTime) return toast("Please select a time first");
+    const entry = occupiedSeats[seatId];
+    if (entry) {
+      return toast(
+        entry.status === "held"
+          ? "Seat is temporarily held by another customer"
+          : "Seat already booked"
+      );
+    }
+    if (!selectedSeats.includes(seatId) && selectedSeats.length >= 5) {
+      return toast("You can only select up to 5 seats");
+    }
+    setSelectedSeats((prev) =>
+      prev.includes(seatId)
+        ? prev.filter((s) => s !== seatId)
+        : [...prev, seatId]
+    );
+  };
+
+  const handleAutoPick = () => {
+    if (!selectedTime) return toast("Select a showtime first");
+    const picked = findBestSeats(occupiedSeats, partySize, zone);
+    if (!picked) {
+      return toast.error(
+        `No ${partySize} seats together available. Try a smaller group or join the waitlist.`
+      );
+    }
+    setSelectedSeats(picked);
+    toast.success(`Auto-picked best seats: ${picked.join(", ")}`);
+  };
+
+  const toggleWaitlist = async () => {
+    if (!isSignedIn) return openSignIn();
+    if (!selectedTime?.showId) return;
+    setWaitlistBusy(true);
+    try {
+      const method = onWaitlist ? "DELETE" : "POST";
+      const d = await api(`/api/shows/${selectedTime.showId}/waitlist`, {
+        method,
+      });
+      setOnWaitlist(!!d.onWaitlist);
+      toast.success(
+        d.onWaitlist
+          ? "You're on the waitlist! We'll email you the instant seats open."
+          : "Removed from waitlist"
+      );
+    } catch (e) {
+      toast.error(e.message || "Waitlist update failed");
+    } finally {
+      setWaitlistBusy(false);
+    }
+  };
+
+  const checkout = async () => {
+    if (!selectedTime) return toast("Select a time");
+    if (!selectedSeats.length) return toast("Select at least one seat");
+    if (!isSignedIn) return openSignIn();
+    setSubmitting(true);
+    try {
+      const { url } = await api("/api/bookings", {
+        method: "POST",
+        body: { showId: selectedTime.showId, selectedSeats },
+      });
+      window.location.href = url;
+    } catch (e) {
+      toast.error(e.message || "Booking failed");
+      setSelectedSeats([]);
+      setSubmitting(false);
+    }
+  };
+
+  const renderSeats = (row, count = 9) => (
+    <div key={row} className="flex gap-2 mt-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {Array.from({ length: count }, (_, i) => {
+          const seatId = `${row}${i + 1}`;
+          const entry = occupiedSeats[seatId];
+          const isHeld = entry?.status === "held";
+          const taken = !!entry;
+          const selected = selectedSeats.includes(seatId);
+          return (
+            <button
+              key={seatId}
+              disabled={taken}
+              title={
+                isHeld
+                  ? "Held temporarily in checkout"
+                  : taken
+                  ? "Booked"
+                  : `Seat ${seatId}`
+              }
+              onClick={() => handleSeatClick(seatId)}
+              className={`h-8 w-8 rounded border cursor-pointer transition ${
+                selected
+                  ? "bg-[#F84565] border-[#F84565] text-white"
+                  : isHeld
+                  ? "bg-amber-500/30 border-amber-400/60 text-amber-200 cursor-not-allowed"
+                  : taken
+                  ? "bg-gray-600 border-gray-600 text-gray-400 cursor-not-allowed"
+                  : "border-[#F84565]/60 hover:bg-[#F84565]/30"
+              }`}
+            >
+              {seatId}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  if (loading) return <Loading />;
+
+  if (error || !show) {
+    return (
+      <div className="flex flex-col items-center justify-center h-screen gap-4 px-6 text-center">
+        <h1 className="text-3xl font-bold">{error || "Show not found"}</h1>
+        <button
+          onClick={() => navigate("/movies")}
+          className="px-6 py-2.5 text-sm bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition"
+        >
+          Back to Movies
+        </button>
+      </div>
+    );
+  }
+
+  const totalAmount =
+    showPrice != null ? showPrice * selectedSeats.length : null;
+
+  return (
+    <div className="flex flex-col md:flex-row px-6 md:px-16 lg:px-40 pt-28 pb-16 md:pt-32">
+      {/* Left sidebar: Timings, Price Summary, Waitlist */}
+      <div className="md:w-1/3 mb-10 md:mb-0 md:pr-10 space-y-5">
+        <div className="w-72 mx-auto p-6 bg-[#F84565]/10 border border-[#F84565]/20 rounded-lg">
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-xs text-gray-400 truncate max-w-[170px]">
+              {show.movie?.title}
+            </p>
+            {selectedTime && (
+              <span
+                className={`flex items-center gap-1 text-[11px] font-medium ${
+                  liveConnected ? "text-emerald-400" : "text-gray-400"
+                }`}
+              >
+                <RadioIcon className="w-3 h-3 animate-pulse" />
+                {liveConnected ? "Live" : "Sync"}
+              </span>
+            )}
+          </div>
+          <p className="text-lg font-semibold text-white mb-4">
+            Available Timings
+          </p>
+          <div className="space-y-1">
+            {(show.dateTime[date] || []).map((item) => (
+              <div
+                key={item.showId}
+                onClick={() => {
+                  setSelectedTime(item);
+                  setSelectedSeats([]);
+                }}
+                className={`flex items-center gap-2 px-6 py-2 rounded-md cursor-pointer transition ${
+                  selectedTime?.showId === item.showId
+                    ? "bg-[#F84565] text-white"
+                    : "hover:bg-[#D63854]/20"
+                }`}
+              >
+                <ClockIcon className="w-4 h-4" />
+                <p className="text-sm">{isoTimeFormat(item.time)}</p>
+              </div>
+            ))}
+            {!(show.dateTime[date] || []).length && (
+              <p className="text-sm text-gray-400">No times for this date.</p>
+            )}
+          </div>
+
+          {showPrice != null && (
+            <div className="mt-6 pt-4 border-t border-[#F84565]/20 text-sm space-y-1">
+              <div className="flex justify-between text-gray-300">
+                <span>Available Seats</span>
+                <span>{availableCount} / 90</span>
+              </div>
+              <div className="flex justify-between text-gray-300">
+                <span>Ticket Price</span>
+                <span>
+                  {currency}
+                  {formatPrice(showPrice)}
+                </span>
+              </div>
+              <div className="flex justify-between text-gray-300">
+                <span>Selected ({selectedSeats.length})</span>
+                <span className="truncate max-w-[140px]">
+                  {selectedSeats.length ? selectedSeats.join(", ") : "None"}
+                </span>
+              </div>
+              <div className="flex justify-between font-semibold text-white pt-1">
+                <span>Total</span>
+                <span>
+                  {currency}
+                  {formatPrice(totalAmount)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {selectedTime && (
+            <div className="mt-5 pt-4 border-t border-[#F84565]/20">
+              <button
+                type="button"
+                disabled={waitlistBusy}
+                onClick={toggleWaitlist}
+                className={`w-full flex items-center justify-center gap-2 py-2 px-3 rounded-md text-xs font-medium cursor-pointer transition ${
+                  onWaitlist
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                    : "bg-white/10 hover:bg-white/15 text-gray-200 border border-white/15"
+                }`}
+              >
+                {onWaitlist ? (
+                  <>
+                    <BellOffIcon className="w-3.5 h-3.5" />
+                    On Waitlist (Click to Leave)
+                  </>
+                ) : (
+                  <>
+                    <BellIcon className="w-3.5 h-3.5 text-[#F84565]" />
+                    {availableCount === 0
+                      ? "Sold Out. Join Waitlist"
+                      : "Alert Me If Better Seats Open"}
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Right side: Smart Auto-Picker + Live Seat Grid */}
+      <div className="relative flex-1 flex flex-col items-center max-md:mt-6">
+        <BlurCircle top="-100px" left="-100px" />
+        <BlurCircle bottom="0px" right="0px" />
+
+        <h1 className="text-2xl font-semibold mb-4">Select your seat</h1>
+
+        {/* Smart Best Seats Auto-Picker */}
+        {selectedTime && availableCount > 0 && (
+          <div className="w-full max-w-xl mb-6 p-4 rounded-xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-gray-200">Best Seats:</span>
+              <select
+                value={partySize}
+                onChange={(e) => setPartySize(Number(e.target.value))}
+                className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? "Seat" : "Seats"}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
+              >
+                <option value="center">Center Sweet Spot</option>
+                <option value="back">Back VIP</option>
+                <option value="front">Front Rows</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleAutoPick}
+              className="px-4 py-1.5 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition"
+            >
+              Auto-Pick Best Seats
+            </button>
+          </div>
+        )}
+
+        <img src={assets.screenImage} alt="screen" />
+        <p className="text-gray-400 text-sm mb-4">SCREEN SIDE</p>
+
+        <div className="flex flex-wrap items-center justify-center gap-5 text-xs text-gray-300 mb-6">
+          <span className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded border border-[#F84565]/60" />
+            Available
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded bg-[#F84565]" />
+            Selected
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded bg-amber-500/30 border border-amber-400/60" />
+            Held
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded bg-gray-600" />
+            Booked
+          </span>
+        </div>
+
+        <div className="flex flex-col items-center mt-2 text-xs text-gray-300">
+          <div className="grid grid-cols-2 gap-8 md:gap-4 mb-8">
+            {groupRows[0].map((row) => renderSeats(row))}
+          </div>
+
+          <div className="space-y-4">
+            {groupRows.slice(1).map((pair) => (
+              <div key={pair.join("-")} className="flex gap-8 md:gap-4">
+                {pair.map((row) => renderSeats(row))}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <button
+          onClick={checkout}
+          disabled={submitting || !selectedSeats.length}
+          className="flex items-center gap-2 mt-14 px-10 py-3 text-sm bg-[#F84565] hover:bg-[#D63854] transition rounded-full font-medium cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {submitting
+            ? "Redirecting to Stripe…"
+            : totalAmount
+            ? `Pay with Stripe (${currency}${formatPrice(totalAmount)})`
+            : "Proceed to Checkout"}
+          <ArrowRightIcon strokeWidth={3} className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default SeatLayout;
