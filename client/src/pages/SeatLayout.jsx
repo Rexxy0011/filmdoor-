@@ -43,9 +43,11 @@ const SeatLayout = () => {
   const initialShowId = searchParams.get("showId");
   const initialAutoPick = Number(searchParams.get("autoPick")) || 0;
   const initialZoneParam = searchParams.get("zone");
-  const initialZone = ["center", "back", "front"].includes(initialZoneParam)
+  const validDeepLinkZone = ["center", "back", "front"].includes(
+    initialZoneParam
+  )
     ? initialZoneParam
-    : "center";
+    : "";
 
   const [show, setShow] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -58,14 +60,17 @@ const SeatLayout = () => {
   const [submitting, setSubmitting] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
 
-  // Smart Auto-Picker controls
+  // Smart Auto-Picker controls (unselected until user picks or arrives via Quick Find)
+  const hasDeepLinkPick = initialAutoPick >= 1 && initialAutoPick <= 5;
   const [partySize, setPartySize] = useState(
-    initialAutoPick >= 1 && initialAutoPick <= 5 ? initialAutoPick : 2
+    hasDeepLinkPick ? String(initialAutoPick) : ""
   );
-  const [zone, setZone] = useState(initialZone);
+  const [zone, setZone] = useState(
+    hasDeepLinkPick ? validDeepLinkZone || "center" : validDeepLinkZone
+  );
   const pendingAutoPickRef = useRef(
-    initialAutoPick >= 1 && initialAutoPick <= 5
-      ? { count: initialAutoPick, zone: initialZone }
+    hasDeepLinkPick
+      ? { count: initialAutoPick, zone: validDeepLinkZone || "center" }
       : null
   );
 
@@ -198,10 +203,19 @@ const SeatLayout = () => {
 
   const handleAutoPick = () => {
     if (!selectedTime) return toast("Select a showtime first");
-    const picked = findBestSeats(occupiedSeats, partySize, zone);
+    const count = Number(partySize);
+    if (!count) return toast("Select how many seats you need");
+    if (!zone) return toast("Select a seat tier first");
+    const picked = findBestSeats(occupiedSeats, count, zone);
     if (!picked) {
+      const tierName =
+        zone === "front"
+          ? "Front Saver"
+          : zone === "back"
+          ? "VIP Recliner"
+          : "Standard";
       return toast.error(
-        `No ${partySize} seats together available. Try a smaller group or join the waitlist.`
+        `No ${count} seats together left in ${tierName}. Try another tier or join the waitlist.`
       );
     }
     setSelectedSeats(picked);
@@ -457,9 +471,10 @@ const SeatLayout = () => {
               <span className="font-medium text-gray-200">Best Seats:</span>
               <select
                 value={partySize}
-                onChange={(e) => setPartySize(Number(e.target.value))}
+                onChange={(e) => setPartySize(e.target.value)}
                 className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
               >
+                <option value="">Select seats</option>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <option key={n} value={n}>
                     {n} {n === 1 ? "Seat" : "Seats"}
@@ -471,15 +486,17 @@ const SeatLayout = () => {
                 onChange={(e) => setZone(e.target.value)}
                 className="bg-[#18181B] border border-gray-700 rounded px-2 py-1 text-white"
               >
+                <option value="">Select tier</option>
+                <option value="front">Front Saver</option>
                 <option value="center">Standard</option>
                 <option value="back">VIP Recliner</option>
-                <option value="front">Front Saver</option>
               </select>
             </div>
             <button
               type="button"
+              disabled={!partySize || !zone}
               onClick={handleAutoPick}
-              className="px-4 py-1.5 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition"
+              className="px-4 py-1.5 text-xs font-medium bg-[#F84565] hover:bg-[#D63854] text-white rounded-full cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Auto-Pick Best Seats
             </button>

@@ -1,26 +1,26 @@
-const ROWS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 const COLS = 9;
 
-const ZONE_TARGET_ROW = {
-  center: 5.5, // Rows F-G (visual & acoustic sweet spot)
-  back: 8.5, // Rows I-J (back VIP)
-  front: 1.5, // Rows B-C (front)
+const ZONE_CONFIG = {
+  front: { rows: ["A", "B"], targetRowIdx: 1 }, // B preferred over A
+  center: { rows: ["C", "D", "E", "F", "G", "H"], targetRowIdx: 3.5 }, // F-G sweet spot
+  back: { rows: ["I", "J"], targetRowIdx: 0 }, // I preferred over J
 };
 
 /**
- * Picks the best contiguous block of `count` seats for the chosen zone.
- * Scores blocks by proximity to the zone's target row & horizontal center,
- * while heavily penalizing 1-seat orphan gaps.
+ * Picks the best contiguous block of `count` seats strictly inside the chosen
+ * pricing tier's rows (`front` = A-B, `center` = C-H, `back` = I-J), scoring by
+ * proximity to the zone sweet spot while penalizing 1-seat orphan gaps.
  */
 export function findBestSeats(occupiedSeats = {}, count = 2, zone = "center") {
-  const targetRow = ZONE_TARGET_ROW[zone] ?? ZONE_TARGET_ROW.center;
-  const centerCol = (COLS + 1) / 2; // 5
+  const cfg = ZONE_CONFIG[zone];
+  if (!cfg || !count || count < 1 || count > 5) return null;
 
+  const centerCol = (COLS + 1) / 2; // 5
   let best = null;
   let bestScore = Infinity;
 
-  for (let r = 0; r < ROWS.length; r++) {
-    const rowLetter = ROWS[r];
+  for (let r = 0; r < cfg.rows.length; r++) {
+    const rowLetter = cfg.rows[r];
     const free = Array.from({ length: COLS }, (_, i) => {
       const seatId = `${rowLetter}${i + 1}`;
       return !occupiedSeats[seatId];
@@ -37,7 +37,7 @@ export function findBestSeats(occupiedSeats = {}, count = 2, zone = "center") {
       if (!allFree) continue;
 
       const blockCenter = start + 1 + (count - 1) / 2;
-      const rowDist = Math.abs(r - targetRow);
+      const rowDist = Math.abs(r - cfg.targetRowIdx);
       const colDist = Math.abs(blockCenter - centerCol);
 
       // Penalize leaving an isolated single free seat next to a wall or occupied seat
