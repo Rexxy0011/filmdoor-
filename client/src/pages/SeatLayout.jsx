@@ -134,6 +134,12 @@ const SeatLayout = () => {
       .then(applySeatUpdate)
       .catch(() => {});
 
+    const poll = setInterval(() => {
+      publicApi(`/api/shows/seats/${showId}`)
+        .then(applySeatUpdate)
+        .catch(() => {});
+    }, 6000);
+
     const es = new EventSource(`${API_BASE}/api/shows/seats/${showId}/stream`);
     es.onopen = () => setLiveConnected(true);
     es.onmessage = (evt) => {
@@ -147,6 +153,7 @@ const SeatLayout = () => {
     es.onerror = () => setLiveConnected(false);
 
     return () => {
+      clearInterval(poll);
       es.close();
       setLiveConnected(false);
     };

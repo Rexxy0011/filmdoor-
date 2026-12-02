@@ -13,7 +13,7 @@ import {
  * Safety-net sweeper alongside Inngest's exact-TTL booking/created workflow.
  * Ensures stale unpaid bookings still expire even when running locally without Inngest CLI.
  */
-async function sweep() {
+export async function sweepExpiredSeats() {
   const cutoff = new Date(
     Date.now() - env.UNPAID_BOOKING_TTL_MINUTES * 60 * 1000
   );
@@ -46,10 +46,11 @@ async function sweep() {
   if (released) {
     console.log(`[cron] released ${released} expired booking(s)`);
   }
+  return released;
 }
 
 export function startReleaseExpiredSeatsJob() {
   setInterval(() => {
-    sweep().catch((err) => console.error("[cron] error", err));
+    sweepExpiredSeats().catch((err) => console.error("[cron] error", err));
   }, 60 * 1000);
 }
