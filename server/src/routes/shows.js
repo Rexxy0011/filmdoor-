@@ -4,6 +4,11 @@ import { movies, shows, waitlist, FieldValue } from "../config/db.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { getMovie, upcoming } from "../services/tmdb.js";
 import { normalizeOccupiedSeats, countAvailableSeats } from "../lib/seats.js";
+import {
+  THEATERS,
+  isValidTheaterId,
+  resolveShowTheater,
+} from "../lib/theaters.js";
 
 export const showsRouter = Router();
 
@@ -14,10 +19,16 @@ function toLocalDateKey(dt) {
   return `${y}-${m}-${d}`;
 }
 
-async function getActiveMovies() {
+async function getActiveMovies(theaterId = null) {
   const now = new Date();
   const snap = await shows().where("showDateTime", ">", now).get();
-  const movieIds = [...new Set(snap.docs.map((d) => d.data().movie))];
+  const docs =
+    theaterId && isValidTheaterId(theaterId)
+      ? snap.docs.filter(
+          (d) => resolveShowTheater(d.data()).theaterId === theaterId
+        )
+      : snap.docs;
+  const movieIds = [...new Set(docs.map((d) => d.data().movie))];
   if (!movieIds.length) return [];
   const movieSnaps = await Promise.all(
     movieIds.map((id) => movies().doc(id).get())
@@ -27,10 +38,11 @@ async function getActiveMovies() {
     .map((s) => ({ _id: s.id, ...s.data() }));
 }
 
-showsRouter.get("/", async (_req, res, next) => {
+showsRouter.get("/", async (req, res, next) => {
   try {
-    const out = await getActiveMovies();
-    res.json({ shows: out });
+    const theater = req.query.theater ? String(req.query.theater).trim() : null;
+    const out = await getActiveMovies(theater);
+    res.json({ shows: out, theaters: THEATERS });
   } catch (e) {
     next(e);
   }
@@ -159,6 +171,7 @@ showsRouter.get("/seats/:showId/stream", (req, res) => {
           occupiedSeats,
           availableCount: countAvailableSeats(occupiedSeats),
           showPrice: s.showPrice,
+          ...resolveShowTheater(s),
           showDateTime: s.showDateTime?.toDate
             ? s.showDateTime.toDate()
             : s.showDateTime,
@@ -190,6 +203,7 @@ showsRouter.get("/seats/:showId", async (req, res, next) => {
       occupiedSeats,
       availableCount: countAvailableSeats(occupiedSeats),
       showPrice: s.showPrice,
+      ...resolveShowTheater(s),
       showDateTime: s.showDateTime.toDate
         ? s.showDateTime.toDate()
         : s.showDateTime,
@@ -293,15 +307,35 @@ showsRouter.get("/:movieId", async (req, res, next) => {
       .sort((a, b) => a.dt - b.dt);
 
     const dateTime = {};
+    const theaterIdsPresent = new Set();
     for (const { doc, dt } of upcomingShows) {
+      const s = doc.data();
+      const t = resolveShowTheater(s);
+      theaterIdsPresent.add(t.theaterId);
       const d = toLocalDateKey(dt);
       if (!dateTime[d]) dateTime[d] = [];
-      dateTime[d].push({ time: dt.toISOString(), showId: doc.id });
+      dateTime[d].push({
+        time: dt.toISOString(),
+        showId: doc.id,
+        showPrice: s.showPrice,
+        ...t,
+      });
     }
+
+    const availableTheaters = THEATERS.filter((t) =>
+      theaterIdsPresent.has(t.id)
+    ).map(({ id, name, shortName, city, address }) => ({
+      id,
+      name,
+      shortName,
+      city,
+      address,
+    }));
 
     res.json({
       movie: { _id: movieSnap.id, ...movieData },
       dateTime,
+      theaters: availableTheaters,
     });
   } catch (e) {
     next(e);

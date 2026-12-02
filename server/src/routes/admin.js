@@ -10,6 +10,11 @@ import {
 } from "../config/db.js";
 import { nowPlaying, getMovie } from "../services/tmdb.js";
 import { parseTicketCode, verifyTicketCode } from "../services/tickets.js";
+import {
+  DEFAULT_THEATER_ID,
+  getTheaterById,
+  resolveShowTheater,
+} from "../lib/theaters.js";
 
 export const adminRouter = Router();
 
@@ -42,7 +47,7 @@ adminRouter.get("/tmdb/movie/:tmdbId", async (req, res, next) => {
 
 adminRouter.post("/shows", async (req, res, next) => {
   try {
-    const { tmdbId, showsInput, showPrice } = req.body || {};
+    const { tmdbId, showsInput, showPrice, theaterId, screen } = req.body || {};
     const parsedPrice = Number(showPrice);
     if (
       !tmdbId ||
@@ -55,6 +60,9 @@ adminRouter.post("/shows", async (req, res, next) => {
       });
     }
 
+    const theater = getTheaterById(theaterId || DEFAULT_THEATER_ID);
+    const screenLabel = String(screen || "Screen 1").trim() || "Screen 1";
+
     const movieId = String(tmdbId);
     const movieRef = movies().doc(movieId);
     const movieSnap = await movieRef.get();
@@ -65,10 +73,12 @@ adminRouter.post("/shows", async (req, res, next) => {
     }
 
     const existingSnap = await shows().where("movie", "==", movieId).get();
-    const existingTimes = new Set(
+    const existingKeys = new Set(
       existingSnap.docs.map((d) => {
-        const dt = d.data().showDateTime;
-        return (dt?.toDate ? dt.toDate() : new Date(dt)).getTime();
+        const data = d.data();
+        const dt = data.showDateTime;
+        const ms = (dt?.toDate ? dt.toDate() : new Date(dt)).getTime();
+        return `${data.theaterId || DEFAULT_THEATER_ID}|${ms}`;
       })
     );
 
@@ -83,14 +93,20 @@ adminRouter.post("/shows", async (req, res, next) => {
           skipped++;
           continue;
         }
-        if (existingTimes.has(dt.getTime())) {
+        const key = `${theater.id}|${dt.getTime()}`;
+        if (existingKeys.has(key)) {
           skipped++;
           continue;
         }
-        existingTimes.add(dt.getTime());
+        existingKeys.add(key);
         const ref = shows().doc();
         batch.set(ref, {
           movie: movieId,
+          theaterId: theater.id,
+          theaterName: theater.name,
+          theaterCity: theater.city,
+          theaterAddress: theater.address,
+          screen: screenLabel,
           showDateTime: Timestamp.fromDate(dt),
           showPrice: parsedPrice,
           occupiedSeats: {},
@@ -176,6 +192,7 @@ adminRouter.post("/check-in", async (req, res, next) => {
     const show = showSnap.exists ? showSnap.data() : null;
     const movieSnap = show ? await movies().doc(show.movie).get() : null;
     const movie = movieSnap?.exists ? movieSnap.data() : null;
+    const theater = show ? resolveShowTheater(show) : null;
 
     const ticketSummary = {
       bookingId: snap.id,
@@ -183,6 +200,8 @@ adminRouter.post("/check-in", async (req, res, next) => {
       customerName: b.user?.name || "Guest",
       seats: b.bookedSeats || [],
       movieTitle: movie?.title || "Unknown Movie",
+      theaterName: theater?.theaterName || null,
+      screen: theater?.screen || null,
       showDateTime: show?.showDateTime?.toDate
         ? show.showDateTime.toDate()
         : show?.showDateTime || null,
@@ -252,6 +271,7 @@ adminRouter.get("/shows", async (_req, res, next) => {
       return {
         _id: d.id,
         ...s,
+        ...resolveShowTheater(s),
         movie: movieById[s.movie] || null,
         showDateTime: s.showDateTime.toDate
           ? s.showDateTime.toDate()
@@ -297,6 +317,7 @@ adminRouter.get("/bookings", async (_req, res, next) => {
           ? {
               _id: b.show,
               ...s,
+              ...resolveShowTheater(s),
               movie,
               showDateTime: s.showDateTime.toDate
                 ? s.showDateTime.toDate()
@@ -347,6 +368,7 @@ adminRouter.get("/dashboard", async (_req, res, next) => {
       return {
         _id: d.id,
         ...s,
+        ...resolveShowTheater(s),
         movie: movieById[s.movie] || null,
         showDateTime: s.showDateTime.toDate
           ? s.showDateTime.toDate()

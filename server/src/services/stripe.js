@@ -23,6 +23,7 @@ export async function createCheckoutSession({
   email,
   movie,
   showDateTime,
+  theater,
 }) {
   const stripe = getStripe();
   // Stripe requires Checkout Session expires_at to be at least 30 minutes from now
@@ -37,6 +38,10 @@ export async function createCheckoutSession({
         hour: "numeric",
         minute: "2-digit",
       })
+    : "";
+
+  const venueSuffix = theater?.theaterName
+    ? ` • ${theater.theaterName}${theater.screen ? ` (${theater.screen})` : ""}`
     : "";
 
   const images = movie?.poster_path?.startsWith("https://")
@@ -69,7 +74,7 @@ export async function createCheckoutSession({
                 : `Movie Ticket (${tier.label})`,
               description: `Seats: ${seats.join(", ")}${
                 formattedDate ? ` • ${formattedDate}` : ""
-              }`,
+              }${venueSuffix}`,
               images,
             },
           },
@@ -88,7 +93,7 @@ export async function createCheckoutSession({
                   : "Movie Ticket",
                 description: `Seats: ${booking.bookedSeats.join(", ")}${
                   formattedDate ? ` • ${formattedDate}` : ""
-                }`,
+                }${venueSuffix}`,
                 images,
               },
             },
@@ -104,6 +109,8 @@ export async function createCheckoutSession({
       bookingId: String(booking._id),
       showId: String(booking.show),
       movieTitle: movie?.title || "",
+      theaterName: theater?.theaterName || "",
+      screen: theater?.screen || "",
       seats: booking.bookedSeats.join(", "),
     },
     success_url: `${env.FRONTEND_URL}/loading/my-bookings?session_id={CHECKOUT_SESSION_ID}`,

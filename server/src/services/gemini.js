@@ -114,6 +114,13 @@ function fallbackRecommend({ query, catalog }) {
   const wantsTopRated = /\b(best|highest|top|rated|good)\b/.test(q);
   const wantsCheap = /\b(cheap|cheapest|affordable|budget)\b/.test(q);
 
+  let targetTheaterId = null;
+  if (/\b(london|leicester)\b/.test(q)) targetTheaterId = "leicester-square";
+  else if (/\b(manchester|deansgate)\b/.test(q))
+    targetTheaterId = "deansgate-manchester";
+  else if (/\b(edinburgh|lothian)\b/.test(q))
+    targetTheaterId = "lothian-edinburgh";
+
   const genreKeywords = [
     ["sci-fi", ["science fiction", "sci-fi", "scifi", "space"]],
     ["horror", ["horror", "scary", "spooky", "creepy"]],
@@ -161,6 +168,9 @@ function fallbackRecommend({ query, catalog }) {
       if (wantsAfternoon && hour >= 12 && hour < 18) score += 10;
       if (wantsTopRated) score += (item.voteAverage || 0) * 3;
       if (wantsCheap) score += Math.max(0, 25 - item.showPrice);
+      if (targetTheaterId) {
+        score += item.theaterId === targetTheaterId ? 28 : -18;
+      }
 
       score += (item.voteAverage || 0) * 1.2;
 
@@ -211,10 +221,38 @@ export async function recommendShows({ query, catalog, nowIso }) {
     return fallbackRecommend({ query, catalog });
   }
 
-  // Keep prompt compact: up to 45 upcoming shows across active movies
-  const compactCatalog = catalog.slice(0, 45).map((c) => ({
+  // Prioritize matching cinema if mentioned, otherwise sample evenly across cinemas
+  const qLower = query.toLowerCase();
+  let hintedTheater = null;
+  if (/\b(london|leicester)\b/.test(qLower)) hintedTheater = "leicester-square";
+  else if (/\b(manchester|deansgate)\b/.test(qLower))
+    hintedTheater = "deansgate-manchester";
+  else if (/\b(edinburgh|lothian)\b/.test(qLower))
+    hintedTheater = "lothian-edinburgh";
+
+  let candidatePool = catalog;
+  if (hintedTheater) {
+    const matching = catalog.filter((c) => c.theaterId === hintedTheater);
+    if (matching.length) candidatePool = matching;
+  }
+
+  // Keep prompt compact: up to 45 upcoming shows covering all active movies
+  const seenPerMovie = new Map();
+  const compactSource = [];
+  for (const c of candidatePool) {
+    const n = seenPerMovie.get(c.movieId) || 0;
+    if (n >= 3) continue;
+    seenPerMovie.set(c.movieId, n + 1);
+    compactSource.push(c);
+    if (compactSource.length >= 45) break;
+  }
+
+  const compactCatalog = compactSource.map((c) => ({
     showId: c.showId,
     title: c.title,
+    cinema: c.theaterName,
+    city: c.theaterCity,
+    screen: c.screen,
     genres: c.genres,
     rating: Number((c.voteAverage || 0).toFixed(1)),
     runtimeMin: c.runtime || null,
@@ -245,7 +283,7 @@ export async function recommendShows({ query, catalog, nowIso }) {
             model,
             store: false,
             system_instruction:
-              "You are FilmDoor's movie booking assistant. Pick 1 to 3 best-matching bookable shows strictly from the provided JSON catalog based on the user's genre, runtime, date/time, budget, and party size. Never invent showIds. Prefer distinct movies. Never use em-dashes or en-dashes. Keep reasons short, factual, and direct.",
+              "You are FilmDoor's movie booking assistant. Pick 1 to 3 best-matching bookable shows strictly from the provided JSON catalog based on the user's cinema or city preference, genre, runtime, date/time, budget, and party size. Never invent showIds. Prefer distinct movies. Never use em-dashes or en-dashes. Keep reasons short, factual, and direct.",
             input: JSON.stringify({
               currentTime: nowIso,
               userRequest: query,

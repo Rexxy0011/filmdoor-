@@ -1,13 +1,8 @@
 import { movies, shows, Timestamp } from "../config/db.js";
 import { nowPlaying, getMovie } from "../services/tmdb.js";
+import { THEATERS, DEFAULT_THEATER_ID, getTheaterById } from "../lib/theaters.js";
 
 const TARGET_MOVIES = 15;
-// Realistic UK GBP pricing by time of day (Vue / Odeon / Cineworld / London West End range)
-const SHOW_SLOTS = [
-  { time: "13:30", basePrices: [9.5, 10.0, 10.5, 11.0] }, // Matinee
-  { time: "16:45", basePrices: [12.5, 13.0, 13.5, 14.5] }, // Standard afternoon
-  { time: "19:30", basePrices: [15.5, 16.5, 17.5, 18.5] }, // Peak evening / IMAX
-];
 
 async function seed() {
   console.log("[seed] Fetching TMDB now-playing movies (pages 1-2)...");
@@ -40,13 +35,14 @@ async function seed() {
     }
   }
 
-  // Prioritize movies that have official YouTube trailers
   detailed.sort((a, b) => Number(!!b.trailerUrl) - Number(!!a.trailerUrl));
   const selected = detailed.slice(0, TARGET_MOVIES);
 
   let moviesSaved = 0;
   let showsCreated = 0;
+  let showsBackfilled = 0;
   const baseDate = new Date();
+  const defaultTheater = getTheaterById(DEFAULT_THEATER_ID);
 
   for (let idx = 0; idx < selected.length; idx++) {
     const movie = selected[idx];
@@ -55,17 +51,34 @@ async function seed() {
     moviesSaved++;
 
     const existingSnap = await shows().where("movie", "==", _id).get();
-    const existingMs = new Set(
-      existingSnap.docs.map((d) => {
-        const dt = d.data().showDateTime;
-        return (dt?.toDate ? dt.toDate() : new Date(dt)).getTime();
-      })
-    );
-
+    const existingKeys = new Set();
     const batch = shows().firestore.batch();
     let batchCount = 0;
 
-    // Schedule upcoming shows across the next 5 days with realistic UK time-of-day pricing
+    // Backfill any legacy shows that do not have cinema metadata yet
+    for (const doc of existingSnap.docs) {
+      const data = doc.data();
+      const dt = data.showDateTime?.toDate
+        ? data.showDateTime.toDate()
+        : new Date(data.showDateTime);
+      const tId = data.theaterId || DEFAULT_THEATER_ID;
+      existingKeys.add(`${tId}|${dt.getTime()}`);
+
+      if (!data.theaterId) {
+        const screenNum = (idx % defaultTheater.screens) + 1;
+        batch.update(doc.ref, {
+          theaterId: defaultTheater.id,
+          theaterName: defaultTheater.name,
+          theaterCity: defaultTheater.city,
+          theaterAddress: defaultTheater.address,
+          screen: `Screen ${screenNum}`,
+        });
+        batchCount++;
+        showsBackfilled++;
+      }
+    }
+
+    // Schedule upcoming shows across all 3 UK cinemas for the next 5 days
     for (let dayOffset = 0; dayOffset < 5; dayOffset++) {
       const day = new Date(baseDate);
       day.setDate(baseDate.getDate() + dayOffset);
@@ -74,21 +87,29 @@ async function seed() {
       const d = String(day.getDate()).padStart(2, "0");
       const dateStr = `${y}-${m}-${d}`;
 
-      for (const slot of SHOW_SLOTS) {
-        const dt = new Date(`${dateStr}T${slot.time}:00`);
-        if (dt.getTime() <= Date.now() + 30 * 60 * 1000) continue;
-        if (existingMs.has(dt.getTime())) continue;
-        existingMs.add(dt.getTime());
+      for (const theater of THEATERS) {
+        const screenNum = (idx % theater.screens) + 1;
+        for (const slot of theater.slots) {
+          const dt = new Date(`${dateStr}T${slot.time}:00`);
+          if (dt.getTime() <= Date.now() + 30 * 60 * 1000) continue;
+          const key = `${theater.id}|${dt.getTime()}`;
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
 
-        const price = slot.basePrices[idx % slot.basePrices.length];
-        batch.set(shows().doc(), {
-          movie: _id,
-          showDateTime: Timestamp.fromDate(dt),
-          showPrice: price,
-          occupiedSeats: {},
-        });
-        batchCount++;
-        showsCreated++;
+          batch.set(shows().doc(), {
+            movie: _id,
+            theaterId: theater.id,
+            theaterName: theater.name,
+            theaterCity: theater.city,
+            theaterAddress: theater.address,
+            screen: `Screen ${screenNum}`,
+            showDateTime: Timestamp.fromDate(dt),
+            showPrice: slot.price,
+            occupiedSeats: {},
+          });
+          batchCount++;
+          showsCreated++;
+        }
       }
     }
 
@@ -96,14 +117,12 @@ async function seed() {
       await batch.commit();
     }
     console.log(
-      `[seed] ${idx + 1}. ${movie.title} (${_id}) | trailer: ${
-        movie.trailerUrl ? "yes" : "no"
-      }, added ${batchCount} show(s) (UK £9.50-£18.50)`
+      `[seed] ${idx + 1}. ${movie.title} (${_id}) | synced across ${THEATERS.length} UK cinemas`
     );
   }
 
   console.log(
-    `[seed] Done! Seeded ${moviesSaved} movies and ${showsCreated} new upcoming showtimes.`
+    `[seed] Done! ${moviesSaved} movies, ${showsBackfilled} backfilled, ${showsCreated} new UK cinema showtimes.`
   );
   process.exit(0);
 }

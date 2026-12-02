@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { env } from "../config/env.js";
+import { resolveShowTheater } from "../lib/theaters.js";
 
 let resendClient = null;
 function getResend() {
@@ -52,6 +53,7 @@ export async function sendBookingConfirmationEmail({
 }) {
   const seats = (booking.bookedSeats || []).join(", ");
   const showTime = formatShowTime(show?.showDateTime);
+  const theater = resolveShowTheater(show || {});
   const title = movie?.title || "Your Movie";
   const passUrl = `${env.FRONTEND_URL}/my-bookings`;
 
@@ -71,6 +73,8 @@ export async function sendBookingConfirmationEmail({
         <h2 style="color:#F84565;margin-top:0;">Booking Confirmed</h2>
         <p>Hi ${name || "there"}, your seats for <strong>${title}</strong> are confirmed!</p>
         <div style="background:#18181B;padding:16px;border-radius:8px;margin:16px 0;">
+          <p style="margin:6px 0;"><strong>Cinema:</strong> ${theater.theaterName} (${theater.screen})</p>
+          <p style="margin:6px 0;color:#a1a1aa;font-size:13px;">${theater.theaterAddress}</p>
           <p style="margin:6px 0;"><strong>Showtime:</strong> ${showTime}</p>
           <p style="margin:6px 0;"><strong>Seats:</strong> ${seats}</p>
           <p style="margin:6px 0;"><strong>Ticket Code:</strong> <code>${booking.ticketCode}</code></p>
@@ -100,6 +104,7 @@ export async function sendShowReminderEmail({
   const title = movie?.title || "Your Movie";
   const seats = (booking.bookedSeats || []).join(", ");
   const showTime = formatShowTime(show?.showDateTime);
+  const theater = resolveShowTheater(show || {});
   const passUrl = `${env.FRONTEND_URL}/my-bookings`;
 
   return sendEmail({
@@ -109,7 +114,7 @@ export async function sendShowReminderEmail({
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#09090B;color:#ffffff;padding:28px;border-radius:12px;">
         <h2 style="color:#F84565;margin-top:0;">Showtime Reminder</h2>
         <p>Hi ${name || "there"}, <strong>${title}</strong> starts in about 2 hours!</p>
-        <p><strong>Time:</strong> ${showTime}<br/><strong>Seats:</strong> ${seats}<br/><strong>Ticket Code:</strong> <code>${booking.ticketCode}</code></p>
+        <p><strong>Cinema:</strong> ${theater.theaterName} (${theater.screen})<br/><strong>Time:</strong> ${showTime}<br/><strong>Seats:</strong> ${seats}<br/><strong>Ticket Code:</strong> <code>${booking.ticketCode}</code></p>
         <p style="margin-top:20px;">
           <a href="${passUrl}" style="display:inline-block;background:#F84565;color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:bold;">View QR Pass</a>
         </p>
@@ -128,6 +133,7 @@ export async function sendWaitlistAlertEmail({
 }) {
   const title = movie?.title || "Your Movie";
   const showTime = formatShowTime(show?.showDateTime);
+  const theater = resolveShowTheater(show || {});
 
   return sendEmail({
     to,
@@ -135,7 +141,7 @@ export async function sendWaitlistAlertEmail({
     html: `
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#09090B;color:#ffffff;padding:28px;border-radius:12px;">
         <h2 style="color:#F84565;margin-top:0;">Seats Available Now</h2>
-        <p>Hi ${name || "there"}, good news! <strong>${availableCount} seat(s)</strong> just opened up for <strong>${title}</strong> (${showTime}).</p>
+        <p>Hi ${name || "there"}, good news! <strong>${availableCount} seat(s)</strong> just opened up for <strong>${title}</strong> at <strong>${theater.theaterName}</strong> (${showTime}).</p>
         <p style="margin-top:20px;">
           <a href="${bookingUrl}" style="display:inline-block;background:#F84565;color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:bold;">Grab Seats Now</a>
         </p>

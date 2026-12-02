@@ -5,6 +5,7 @@ import {
   buildSeatUnset,
   countAvailableSeats,
 } from "./seats.js";
+import { resolveShowTheater } from "./theaters.js";
 import {
   generateTicketCode,
   generateTicketQrDataUrl,
@@ -91,8 +92,11 @@ export async function runWaitlistNotification(showId) {
 
   const movieSnap = await movies().doc(showData.movie).get();
   const movie = movieSnap.exists ? movieSnap.data() : null;
+  const theater = resolveShowTheater(showData);
   const dateKey = toLocalDateKey(showDateTime);
-  const bookingUrl = `${env.FRONTEND_URL}/movies/${showData.movie}/${dateKey}`;
+  const bookingUrl = `${env.FRONTEND_URL}/movies/${showData.movie}/${dateKey}?showId=${encodeURIComponent(
+    showId
+  )}&theater=${encodeURIComponent(theater.theaterId)}`;
 
   let notified = 0;
   // Notify up to 3 waitlisted people per seat drop so seats get filled quickly
@@ -103,7 +107,7 @@ export async function runWaitlistNotification(showId) {
       to: entry.email,
       name: entry.name,
       movie,
-      show: { showDateTime },
+      show: { showDateTime, ...theater },
       availableCount,
       bookingUrl,
     });

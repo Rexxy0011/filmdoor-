@@ -22,6 +22,7 @@ import {
   buildSeatUnset,
   calculateSeatsTotal,
 } from "../lib/seats.js";
+import { resolveShowTheater } from "../lib/theaters.js";
 import {
   markBookingPaid,
   releaseUnpaidBooking,
@@ -141,6 +142,7 @@ bookingsRouter.post("/", async (req, res, next) => {
         email,
         movie,
         showDateTime: toDate(showData.showDateTime),
+        theater: resolveShowTheater(showData),
       });
       bookingPayload.stripeSessionId = session.id;
       bookingPayload.paymentUrl = session.url;
@@ -219,6 +221,7 @@ bookingsRouter.post("/:bookingId/pay", async (req, res, next) => {
       email,
       movie,
       showDateTime: showDt,
+      theater: resolveShowTheater(showData),
     });
 
     await ref.update({
@@ -457,6 +460,7 @@ bookingsRouter.get("/my", async (req, res, next) => {
           ? {
               _id: b.show,
               ...s,
+              ...resolveShowTheater(s),
               movie,
               showDateTime: s.showDateTime.toDate
                 ? s.showDateTime.toDate()

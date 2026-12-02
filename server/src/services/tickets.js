@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import QRCode from "qrcode";
 import { env } from "../config/env.js";
+import { resolveShowTheater } from "../lib/theaters.js";
 
 function computeSignature(bookingId, showId) {
   return crypto
@@ -64,13 +65,15 @@ export function generateIcsCalendar({ booking, show, movie }) {
   const end = new Date(start.getTime() + durationMin * 60 * 1000);
   const now = new Date();
 
+  const theater = resolveShowTheater(show || {});
   const title = movie?.title ? `FilmDoor: ${movie.title}` : "FilmDoor Movie";
   const seats = (booking.bookedSeats || []).join(", ");
   const description = [
     `Movie: ${movie?.title || "Movie"}`,
+    `Cinema: ${theater.theaterName} (${theater.screen})`,
     `Seats: ${seats}`,
     booking.ticketCode ? `Ticket Code: ${booking.ticketCode}` : null,
-    `Show your QR pass at the theater entrance.`,
+    `Show your QR pass at the cinema entrance.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -88,7 +91,7 @@ export function generateIcsCalendar({ booking, show, movie }) {
     `DTEND:${formatIcsUtc(end)}`,
     `SUMMARY:${escapeIcsText(title)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
-    "LOCATION:FilmDoor Cinema",
+    `LOCATION:${escapeIcsText(`${theater.theaterName}, ${theater.theaterAddress}`)}`,
     "BEGIN:VALARM",
     "TRIGGER:-PT1H",
     "ACTION:DISPLAY",

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { movies, shows } from "../config/db.js";
 import { countAvailableSeats, getZonePrice } from "../lib/seats.js";
+import { resolveShowTheater } from "../lib/theaters.js";
 import { recommendShows } from "../services/gemini.js";
 
 export const aiRouter = Router();
@@ -63,6 +64,7 @@ aiRouter.post("/recommend", async (req, res, next) => {
         minute: "2-digit",
         hour12: true,
       });
+      const theater = resolveShowTheater(s);
       const entry = {
         showId: doc.id,
         movieId: movie._id,
@@ -78,6 +80,7 @@ aiRouter.post("/recommend", async (req, res, next) => {
         localTime,
         showPrice: s.showPrice,
         availableCount: countAvailableSeats(s.occupiedSeats),
+        ...theater,
       };
       catalog.push(entry);
       catalogByShowId[doc.id] = entry;
@@ -102,7 +105,9 @@ aiRouter.post("/recommend", async (req, res, next) => {
           estimatedTotal: Number((unitPrice * result.partySize).toFixed(2)),
           bookingUrl: `/movies/${c.movieId}/${c.dateKey}?showId=${encodeURIComponent(
             c.showId
-          )}&autoPick=${result.partySize}&zone=${result.zone}`,
+          )}&theater=${encodeURIComponent(c.theaterId)}&autoPick=${
+            result.partySize
+          }&zone=${result.zone}`,
         };
       })
       .filter(Boolean);
