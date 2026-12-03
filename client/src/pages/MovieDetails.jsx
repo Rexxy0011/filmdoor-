@@ -7,7 +7,7 @@ import timeFormat from "../lib/timeFormat";
 import DateSelect from "../components/DateSelect";
 import MovieCard from "../components/MovieCard";
 import Loading from "../components/Loading";
-import { publicApi, useApi } from "../lib/api";
+import { getCachedPublicApi, publicApi, useApi } from "../lib/api";
 import { useAuth, useClerk } from "@clerk/clerk-react";
 import toast from "react-hot-toast";
 
@@ -20,23 +20,33 @@ const MovieDetails = () => {
   const { openSignIn } = useClerk();
   const api = useApi();
 
-  const [show, setShow] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cachedShow = getCachedPublicApi(`/api/shows/${id}`);
+  const [show, setShow] = useState(cachedShow);
+  const [loading, setLoading] = useState(!cachedShow);
   const [error, setError] = useState(null);
-  const [alsoLike, setAlsoLike] = useState([]);
+  const [alsoLike, setAlsoLike] = useState(
+    () => getCachedPublicApi("/api/shows")?.shows || []
+  );
   const [isFav, setIsFav] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    setError(null);
-    publicApi(`/api/shows/${id}`)
-      .then((d) => setShow(d))
-      .catch((e) => {
-        setShow(null);
-        setError(e.message || "Movie not found");
-      })
-      .finally(() => setLoading(false));
+    const hit = getCachedPublicApi(`/api/shows/${id}`);
+    if (hit) {
+      setShow(hit);
+      setLoading(false);
+      setError(null);
+    } else {
+      setLoading(true);
+      setError(null);
+      publicApi(`/api/shows/${id}`)
+        .then((d) => setShow(d))
+        .catch((e) => {
+          setShow(null);
+          setError(e.message || "Movie not found");
+        })
+        .finally(() => setLoading(false));
+    }
 
     publicApi("/api/shows")
       .then((d) => setAlsoLike(d.shows || []))

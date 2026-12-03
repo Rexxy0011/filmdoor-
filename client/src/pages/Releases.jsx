@@ -2,13 +2,20 @@ import React, { useEffect, useState } from "react";
 import { CalendarIcon, StarIcon } from "lucide-react";
 import BlurCircle from "../components/BlurCircle";
 import Loading from "../components/Loading";
-import { publicApi } from "../lib/api";
+import { getCachedPublicApi, publicApi } from "../lib/api";
 
 const Releases = () => {
-  const [movies, setMovies] = useState(null);
+  const [movies, setMovies] = useState(
+    () => getCachedPublicApi("/api/shows/upcoming")?.movies ?? null
+  );
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    const cached = getCachedPublicApi("/api/shows/upcoming");
+    if (cached) {
+      setMovies(cached.movies || []);
+      return;
+    }
     publicApi("/api/shows/upcoming")
       .then((d) => setMovies(d.movies || []))
       .catch((e) => {

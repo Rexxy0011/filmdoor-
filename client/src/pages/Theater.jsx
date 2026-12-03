@@ -3,22 +3,29 @@ import { useNavigate } from "react-router-dom";
 import { MapPinIcon, FilmIcon, ArrowRightIcon, TicketIcon } from "lucide-react";
 import BlurCircle from "../components/BlurCircle";
 import Loading from "../components/Loading";
-import { publicApi } from "../lib/api";
+import { getCachedPublicApi, publicApi } from "../lib/api";
 import { THEATERS } from "../lib/theaters";
 
 const Theater = () => {
   const navigate = useNavigate();
   const [selectedTheater, setSelectedTheater] = useState("");
-  const [shows, setShows] = useState(null);
+  const apiPath = selectedTheater
+    ? `/api/shows?theater=${encodeURIComponent(selectedTheater)}`
+    : "/api/shows";
+  const [shows, setShows] = useState(
+    () => getCachedPublicApi(apiPath)?.shows ?? null
+  );
 
   useEffect(() => {
-    const query = selectedTheater
-      ? `?theater=${encodeURIComponent(selectedTheater)}`
-      : "";
-    publicApi(`/api/shows${query}`)
+    const cached = getCachedPublicApi(apiPath);
+    if (cached) {
+      setShows(cached.shows || []);
+      return;
+    }
+    publicApi(apiPath)
       .then((d) => setShows(d.shows || []))
       .catch(() => setShows([]));
-  }, [selectedTheater]);
+  }, [apiPath]);
 
   if (shows === null) return <Loading />;
 

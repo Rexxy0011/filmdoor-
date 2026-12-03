@@ -3,6 +3,28 @@ import { useCallback } from "react";
 
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
+const PUBLIC_CACHE_TTL_MS = 3 * 60 * 1000;
+const publicCache = new Map();
+const inflightPublic = new Map();
+
+function isCacheablePublicGet(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
+  if (method !== "GET" || opts.raw) return false;
+  // Never cache live seat availability
+  if (path.includes("/seats/")) return false;
+  return true;
+}
+
+export function getCachedPublicApi(path) {
+  const hit = publicCache.get(path);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    publicCache.delete(path);
+    return null;
+  }
+  return hit.data;
+}
+
 async function request(path, { method = "GET", body, token, raw = false } = {}) {
   const headers = {};
   if (!raw) headers["Content-Type"] = "application/json";
@@ -24,8 +46,34 @@ async function request(path, { method = "GET", body, token, raw = false } = {}) 
   return data;
 }
 
-export function publicApi(path, opts) {
-  return request(path, opts);
+export function publicApi(path, opts = {}) {
+  if (!isCacheablePublicGet(path, opts)) {
+    return request(path, opts);
+  }
+
+  const cached = getCachedPublicApi(path);
+  if (cached) {
+    return Promise.resolve(cached);
+  }
+
+  if (inflightPublic.has(path)) {
+    return inflightPublic.get(path);
+  }
+
+  const promise = request(path, opts)
+    .then((data) => {
+      publicCache.set(path, {
+        data,
+        expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS,
+      });
+      return data;
+    })
+    .finally(() => {
+      inflightPublic.delete(path);
+    });
+
+  inflightPublic.set(path, promise);
+  return promise;
 }
 
 export function useApi() {

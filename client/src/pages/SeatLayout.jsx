@@ -13,7 +13,7 @@ import BlurCircle from "../components/BlurCircle";
 import Loading from "../components/Loading";
 import ModernSelect from "../components/ModernSelect";
 import toast from "react-hot-toast";
-import { API_BASE, publicApi, useApi } from "../lib/api";
+import { API_BASE, getCachedPublicApi, publicApi, useApi } from "../lib/api";
 import { findBestSeats } from "../lib/seatPicker";
 import { formatPrice } from "../lib/formatPrice";
 import {
@@ -56,8 +56,9 @@ const SeatLayout = () => {
     ? initialZoneParam
     : "";
 
-  const [show, setShow] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cachedShow = getCachedPublicApi(`/api/shows/${id}`);
+  const [show, setShow] = useState(cachedShow);
+  const [loading, setLoading] = useState(!cachedShow);
   const [error, setError] = useState(null);
   const [selectedTheater, setSelectedTheater] = useState(initialTheaterParam);
   const [selectedTime, setSelectedTime] = useState(null);
@@ -85,6 +86,13 @@ const SeatLayout = () => {
   const [waitlistBusy, setWaitlistBusy] = useState(false);
 
   useEffect(() => {
+    const hit = getCachedPublicApi(`/api/shows/${id}`);
+    if (hit) {
+      setShow(hit);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     publicApi(`/api/shows/${id}`)

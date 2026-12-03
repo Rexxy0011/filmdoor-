@@ -4,22 +4,29 @@ import MovieCard from "../components/MovieCard";
 import BlurCircle from "../components/BlurCircle";
 import Loading from "../components/Loading";
 import SmartBookBar from "../components/SmartBookBar";
-import { publicApi } from "../lib/api";
+import { getCachedPublicApi, publicApi } from "../lib/api";
 import { THEATERS } from "../lib/theaters";
 
 const Movies = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTheater = searchParams.get("theater") || "";
-  const [shows, setShows] = useState(null);
+  const apiPath = activeTheater
+    ? `/api/shows?theater=${encodeURIComponent(activeTheater)}`
+    : "/api/shows";
+  const [shows, setShows] = useState(
+    () => getCachedPublicApi(apiPath)?.shows ?? null
+  );
 
   useEffect(() => {
-    const query = activeTheater
-      ? `?theater=${encodeURIComponent(activeTheater)}`
-      : "";
-    publicApi(`/api/shows${query}`)
+    const cached = getCachedPublicApi(apiPath);
+    if (cached) {
+      setShows(cached.shows || []);
+      return;
+    }
+    publicApi(apiPath)
       .then((d) => setShows(d.shows || []))
       .catch(() => setShows([]));
-  }, [activeTheater]);
+  }, [apiPath]);
 
   const setTheaterFilter = (theaterId) => {
     if (!theaterId) {

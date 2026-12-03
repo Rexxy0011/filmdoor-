@@ -17,7 +17,7 @@ const Loading = () => {
     const go = () => navigate(`/${nextUrl || ""}`, { replace: true });
 
     if (!sessionId || !isSignedIn) {
-      const t = setTimeout(go, 2000);
+      const t = setTimeout(go, 700);
       return () => clearTimeout(t);
     }
 
@@ -25,12 +25,12 @@ const Loading = () => {
       .then((d) => {
         setMessage(
           d.paid
-            ? "Payment confirmed. Generating your QR pass..."
+            ? "Payment confirmed. Opening your QR pass..."
             : "Payment not completed yet"
         );
       })
       .catch(() => setMessage("Could not verify payment"))
-      .finally(() => setTimeout(go, 1200));
+      .finally(() => setTimeout(go, 350));
   }, [isLoaded, isSignedIn, nextUrl, navigate, searchParams, api]);
 
   return (

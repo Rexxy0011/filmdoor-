@@ -15,6 +15,7 @@ export const showsRouter = Router();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const moviesCache = { data: null, expiresAt: 0 };
 const theaterMoviesCache = new Map();
+const movieDetailCache = new Map();
 const trailersCache = { data: null, expiresAt: 0 };
 const upcomingCache = { data: null, expiresAt: 0 };
 
@@ -334,7 +335,19 @@ showsRouter.delete("/:showId/waitlist", requireAuth, async (req, res, next) => {
 showsRouter.get("/:movieId", async (req, res, next) => {
   try {
     const { movieId } = req.params;
-    const movieSnap = await movies().doc(movieId).get();
+    const cached = movieDetailCache.get(movieId);
+    if (cached && Date.now() < cached.expiresAt) {
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=30, s-maxage=120, stale-while-revalidate=300"
+      );
+      return res.json(cached.data);
+    }
+
+    const [movieSnap, snap] = await Promise.all([
+      movies().doc(movieId).get(),
+      shows().where("movie", "==", movieId).get(),
+    ]);
     if (!movieSnap.exists)
       return res.status(404).json({ error: "Movie not found" });
 
@@ -352,7 +365,6 @@ showsRouter.get("/:movieId", async (req, res, next) => {
       }
     }
 
-    const snap = await shows().where("movie", "==", movieId).get();
     const now = Date.now();
     const upcomingShows = snap.docs
       .map((doc) => {
@@ -391,11 +403,20 @@ showsRouter.get("/:movieId", async (req, res, next) => {
       address,
     }));
 
-    res.json({
+    const payload = {
       movie: { _id: movieSnap.id, ...movieData },
       dateTime,
       theaters: availableTheaters,
+    };
+    movieDetailCache.set(movieId, {
+      data: payload,
+      expiresAt: Date.now() + 2 * 60 * 1000,
     });
+    res.setHeader(
+      "Cache-Control",
+      "public, max-age=30, s-maxage=120, stale-while-revalidate=300"
+    );
+    res.json(payload);
   } catch (e) {
     next(e);
   }
