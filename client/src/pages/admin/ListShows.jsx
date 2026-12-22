@@ -3,7 +3,11 @@ import { Trash2Icon } from "lucide-react";
 import toast from "react-hot-toast";
 import Title from "./Title";
 import Loading from "../../components/Loading";
-import { useApi } from "../../lib/api";
+import {
+  isDemoReadOnlyError,
+  showDemoReadOnlyToast,
+  useApi,
+} from "../../lib/api";
 import { dateFormat } from "../../lib/dateFormat";
 import { formatPrice } from "../../lib/formatPrice";
 
@@ -26,7 +30,11 @@ const ListShows = () => {
       setShows((prev) => prev.filter((s) => s._id !== showId));
       toast.success("Show deleted");
     } catch (e) {
-      toast.error(e.message || "Could not delete show");
+      if (isDemoReadOnlyError(e)) {
+        showDemoReadOnlyToast(e);
+      } else {
+        toast.error(e.message || "Could not delete show");
+      }
     } finally {
       setDeletingId(null);
     }

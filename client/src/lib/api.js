@@ -1,5 +1,10 @@
 import { useAuth } from "@clerk/clerk-react";
 import { useCallback } from "react";
+import toast from "react-hot-toast";
+import {
+  clearDemoAdminSession,
+  getDemoAdminSession,
+} from "./demoAdminStorage";
 
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
@@ -25,24 +30,60 @@ export function getCachedPublicApi(path) {
   return hit.data;
 }
 
-async function request(path, { method = "GET", body, token, raw = false } = {}) {
+export function isDemoReadOnlyError(err) {
+  return Boolean(err?.status === 403 && err?.code === "DEMO_READ_ONLY");
+}
+
+export function showDemoReadOnlyToast(err) {
+  toast(
+    err?.message || "Demo Admin mode is read-only. Changes are disabled.",
+    {
+      id: "demo-read-only",
+      duration: 3500,
+      style: {
+        background: "#18181B",
+        color: "#FDE68A",
+        border: "1px solid rgba(245, 158, 11, 0.4)",
+        fontSize: "13px",
+      },
+    }
+  );
+}
+
+async function request(
+  path,
+  { method = "GET", body, token, raw = false, credentials } = {}
+) {
   const headers = {};
   if (!raw) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
+    credentials,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (raw) {
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || `HTTP ${res.status}`);
+      const err = new Error(
+        errData.message || errData.error || `HTTP ${res.status}`
+      );
+      err.status = res.status;
+      err.code = errData.code || null;
+      err.data = errData;
+      throw err;
     }
     return res.blob();
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = data.code || null;
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
@@ -80,8 +121,30 @@ export function useApi() {
   const { getToken, isSignedIn } = useAuth();
   return useCallback(
     async (path, opts = {}) => {
-      const token = isSignedIn ? await getToken() : null;
-      return request(path, { ...opts, token });
+      const demoSession = getDemoAdminSession();
+      const useDemoToken =
+        Boolean(demoSession?.token) &&
+        (path.startsWith("/api/admin") || !isSignedIn);
+
+      let token = null;
+      if (useDemoToken) {
+        token = demoSession.token;
+      } else if (isSignedIn) {
+        token = await getToken();
+      }
+
+      try {
+        return await request(path, {
+          ...opts,
+          token,
+          credentials: useDemoToken ? "include" : opts.credentials,
+        });
+      } catch (err) {
+        if (useDemoToken && err.status === 401) {
+          clearDemoAdminSession();
+        }
+        throw err;
+      }
     },
     [getToken, isSignedIn]
   );

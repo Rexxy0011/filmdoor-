@@ -9,15 +9,18 @@ import {
   QrCodeIcon,
 } from "lucide-react";
 import { assets } from "../../assets/assets";
+import { useDemoAdmin } from "../../context/DemoAdminContext";
 
 const AdminSidebar = () => {
   const { user } = useUser();
+  const { isDemoAdmin, demoUser } = useDemoAdmin();
 
-  const displayName =
-    [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
-    user?.username ||
-    "Admin";
-  const avatarUrl = user?.imageUrl || assets.profile;
+  const displayName = isDemoAdmin
+    ? demoUser?.name || "Demo Admin"
+    : [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+      user?.username ||
+      "Admin";
+  const avatarUrl = isDemoAdmin ? assets.profile : user?.imageUrl || assets.profile;
 
   const adminNavLinks = [
     { name: "Dashboard", path: "/admin", icon: LayoutDashboardIcon, end: true },
@@ -37,8 +40,8 @@ const AdminSidebar = () => {
 
   return (
     <div
-      className="h-[calc(100vh-64px)] md:flex flex-col items-center pt-8
-                    max-w-13 md:max-w-60 w-full border-r border-gray-300/20 text-sm"
+      className="h-full md:flex flex-col items-center pt-8
+                    max-w-13 md:max-w-60 w-full border-r border-gray-300/20 text-sm overflow-y-auto"
     >
       <img
         src={avatarUrl}
@@ -48,6 +51,11 @@ const AdminSidebar = () => {
       <p className="mt-2 text-base max-md:hidden truncate max-w-[90%]">
         {displayName}
       </p>
+      {isDemoAdmin && (
+        <span className="mt-1 text-[11px] text-amber-300/90 max-md:hidden">
+          Read-Only Preview
+        </span>
+      )}
 
       <div className="w-full">
         {adminNavLinks.map((link) => (

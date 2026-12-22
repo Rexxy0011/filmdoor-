@@ -50,6 +50,11 @@ const Footer = () => {
                   Upcoming Releases
                 </Link>
               </li>
+              <li>
+                <Link to="/admin/login" className="hover:text-white transition">
+                  Admin Portal
+                </Link>
+              </li>
             </ul>
           </div>
           <div>

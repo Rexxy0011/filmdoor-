@@ -4,6 +4,7 @@ import { assets } from "../assets/assets";
 import { MenuIcon, SearchIcon, XIcon, ShieldIcon } from "lucide-react";
 import { useAuth, useClerk, UserButton, useUser } from "@clerk/clerk-react";
 import { publicApi, useApi } from "../lib/api";
+import { useDemoAdmin } from "../context/DemoAdminContext";
 import SmartBookBar from "./SmartBookBar";
 
 const Navbar = () => {
@@ -18,6 +19,7 @@ const Navbar = () => {
   const { user } = useUser();
   const { isSignedIn } = useAuth();
   const { openSignIn } = useClerk();
+  const { isDemoAdmin } = useDemoAdmin();
   const api = useApi();
   const navigate = useNavigate();
 
@@ -27,6 +29,10 @@ const Navbar = () => {
     }`;
 
   useEffect(() => {
+    if (isDemoAdmin) {
+      setIsAdmin(true);
+      return;
+    }
     if (!isSignedIn) {
       setIsAdmin(false);
       return;
@@ -34,7 +40,7 @@ const Navbar = () => {
     api("/api/admin/is-admin")
       .then((d) => setIsAdmin(!!d.isAdmin))
       .catch(() => setIsAdmin(false));
-  }, [isSignedIn, api]);
+  }, [isSignedIn, isDemoAdmin, api]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -171,12 +177,23 @@ const Navbar = () => {
           </button>
 
           {!user ? (
-            <button
-              onClick={openSignIn}
-              className="px-4 py-1 sm:px-7 sm:py-2 border border-[#F84565] bg-[#F84565] hover:bg-[#D63854] text-white rounded-full font-medium cursor-pointer transition"
-            >
-              Login
-            </button>
+            <>
+              {isDemoAdmin && (
+                <button
+                  onClick={() => navigate("/admin")}
+                  className="hidden sm:flex items-center gap-1.5 text-sm border border-amber-400/70 text-amber-300 px-3.5 py-1 rounded-full hover:bg-amber-400/15 transition cursor-pointer"
+                >
+                  <ShieldIcon className="w-3.5 h-3.5" />
+                  Demo Admin
+                </button>
+              )}
+              <button
+                onClick={openSignIn}
+                className="px-4 py-1 sm:px-7 sm:py-2 border border-[#F84565] bg-[#F84565] hover:bg-[#D63854] text-white rounded-full font-medium cursor-pointer transition"
+              >
+                Login
+              </button>
+            </>
           ) : (
             <>
               {isAdmin && (

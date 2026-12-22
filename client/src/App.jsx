@@ -15,6 +15,7 @@ import Theater from "./pages/Theater";
 import Releases from "./pages/Releases";
 import LoadingPage from "./pages/Loading";
 import Layout from "./pages/admin/Layout";
+import AdminLogin from "./pages/admin/AdminLogin";
 import Dashboard from "./pages/admin/Dashboard";
 import AddShows from "./pages/admin/AddShows";
 import ListShows from "./pages/admin/ListShows";
@@ -42,6 +43,7 @@ const App = () => {
         <Route path="/loading/:nextUrl" element={<LoadingPage />} />
 
         {/* Admin Routes */}
+        <Route path="/admin/login" element={<AdminLogin />} />
         <Route
           path="/admin"
           element={

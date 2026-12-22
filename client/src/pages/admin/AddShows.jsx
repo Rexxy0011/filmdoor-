@@ -4,7 +4,11 @@ import { CheckIcon, XIcon, PlusIcon } from "lucide-react";
 import Title from "./Title";
 import Loading from "../../components/Loading";
 import ModernSelect from "../../components/ModernSelect";
-import { useApi } from "../../lib/api";
+import {
+  isDemoReadOnlyError,
+  showDemoReadOnlyToast,
+  useApi,
+} from "../../lib/api";
 import { THEATERS, getTheaterById } from "../../lib/theaters";
 
 const AddShows = () => {
@@ -73,7 +77,11 @@ const AddShows = () => {
       setPrice("");
       setEntries({});
     } catch (e) {
-      toast.error(e.message);
+      if (isDemoReadOnlyError(e)) {
+        showDemoReadOnlyToast(e);
+      } else {
+        toast.error(e.message);
+      }
     } finally {
       setSubmitting(false);
     }

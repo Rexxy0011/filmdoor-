@@ -10,7 +10,11 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import Title from "./Title";
-import { useApi } from "../../lib/api";
+import {
+  isDemoReadOnlyError,
+  showDemoReadOnlyToast,
+  useApi,
+} from "../../lib/api";
 import { dateFormat } from "../../lib/dateFormat";
 
 const SCANNER_REGION_ID = "filmdoor-qr-reader";
@@ -58,17 +62,27 @@ const CheckIn = () => {
           toast.error(res.message || "Ticket rejected");
         }
       } catch (e) {
-        const errRes = {
-          valid: false,
-          status: "invalid",
-          message: e.message || "Invalid ticket",
-        };
-        setResult(errRes);
-        setHistory((prev) => [
-          { ...errRes, code, scannedAt: new Date() },
-          ...prev.slice(0, 14),
-        ]);
-        toast.error(errRes.message);
+        if (isDemoReadOnlyError(e)) {
+          showDemoReadOnlyToast(e);
+          setResult({
+            valid: false,
+            status: "demo_read_only",
+            message:
+              e.message || "Demo Admin mode is read-only. Changes are disabled.",
+          });
+        } else {
+          const errRes = {
+            valid: false,
+            status: "invalid",
+            message: e.message || "Invalid ticket",
+          };
+          setResult(errRes);
+          setHistory((prev) => [
+            { ...errRes, code, scannedAt: new Date() },
+            ...prev.slice(0, 14),
+          ]);
+          toast.error(errRes.message);
+        }
       } finally {
         setChecking(false);
       }
@@ -198,7 +212,8 @@ const CheckIn = () => {
               className={`rounded-xl p-5 border ${
                 result.valid
                   ? "bg-emerald-500/10 border-emerald-500/40"
-                  : result.status === "already_used"
+                  : result.status === "already_used" ||
+                    result.status === "demo_read_only"
                   ? "bg-amber-500/10 border-amber-500/40"
                   : "bg-red-500/10 border-red-500/40"
               }`}
@@ -206,7 +221,8 @@ const CheckIn = () => {
               <div className="flex items-center gap-3">
                 {result.valid ? (
                   <CheckCircle2Icon className="w-8 h-8 text-emerald-400 flex-shrink-0" />
-                ) : result.status === "already_used" ? (
+                ) : result.status === "already_used" ||
+                  result.status === "demo_read_only" ? (
                   <AlertTriangleIcon className="w-8 h-8 text-amber-400 flex-shrink-0" />
                 ) : (
                   <XCircleIcon className="w-8 h-8 text-red-400 flex-shrink-0" />
