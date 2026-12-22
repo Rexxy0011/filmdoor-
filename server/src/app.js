@@ -12,11 +12,16 @@ import { aiRouter } from "./routes/ai.js";
 import { inngest } from "./inngest/client.js";
 import { functions as inngestFunctions } from "./inngest/functions.js";
 import { sweepExpiredSeats } from "./jobs/releaseExpiredSeats.js";
+import { attachDemoSession } from "./middleware/attachDemoSession.js";
+import { blockDemoMutations } from "./middleware/blockDemoMutations.js";
 
 export const app = express();
 
 // Allow single URL or comma-separated list (e.g. production URL + localhost)
 const allowedOrigins = env.FRONTEND_URLS;
+const allowAnyLocalhostPort =
+  !process.env.VERCEL &&
+  allowedOrigins.some((o) => /^http:\/\/localhost(:\d+)?$/.test(o));
 
 app.use(
   cors({
@@ -24,6 +29,9 @@ app.use(
       if (!origin) return callback(null, true);
       const clean = origin.replace(/\/$/, "");
       if (allowedOrigins.includes(clean)) return callback(null, true);
+      if (allowAnyLocalhostPort && /^http:\/\/localhost:\d+$/.test(clean)) {
+        return callback(null, true);
+      }
       return callback(new Error(`CORS blocked for origin: ${origin}`));
     },
     credentials: true,
@@ -64,23 +72,37 @@ if (env.INNGEST_SIGNING_KEY || process.env.INNGEST_DEV) {
 app.get("/", (_req, res) => res.json({ service: "filmdoor-api", ok: true }));
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
-// Optional Vercel Cron / external trigger to expire stale unpaid seat holds
-app.get("/api/cron/release-expired-seats", async (req, res, next) => {
-  try {
-    if (
-      process.env.CRON_SECRET &&
-      req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`
-    ) {
-      return res.status(401).json({ error: "Unauthorized" });
-    }
-    const released = await sweepExpiredSeats();
-    res.json({ ok: true, released });
-  } catch (e) {
-    next(e);
-  }
-});
+app.use(attachDemoSession);
 
-app.use(clerkMiddleware());
+// Optional Vercel Cron / external trigger to expire stale unpaid seat holds
+app.get(
+  "/api/cron/release-expired-seats",
+  blockDemoMutations,
+  async (req, res, next) => {
+    try {
+      if (
+        process.env.CRON_SECRET &&
+        req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`
+      ) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+      const released = await sweepExpiredSeats();
+      res.json({ ok: true, released });
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+const clerkAuth = clerkMiddleware();
+app.use((req, res, next) => {
+  if (req.user?.isDemo === true) return next();
+  return clerkAuth(req, res, (err) => {
+    // Malformed or tampered Bearer tokens should resolve as unauthenticated (401), not 500
+    if (err) return next();
+    return next();
+  });
+});
 
 app.use("/api/shows", showsRouter);
 app.use("/api/bookings", bookingsRouter);

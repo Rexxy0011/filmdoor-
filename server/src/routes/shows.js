@@ -2,6 +2,7 @@ import { Router } from "express";
 import { clerkClient } from "@clerk/express";
 import { movies, shows, waitlist, FieldValue } from "../config/db.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import { blockDemoMutations } from "../middleware/blockDemoMutations.js";
 import { getMovie, upcoming } from "../services/tmdb.js";
 import { normalizeOccupiedSeats, countAvailableSeats } from "../lib/seats.js";
 import {
@@ -290,7 +291,11 @@ showsRouter.get("/:showId/waitlist", requireAuth, async (req, res, next) => {
   }
 });
 
-showsRouter.post("/:showId/waitlist", requireAuth, async (req, res, next) => {
+showsRouter.post(
+  "/:showId/waitlist",
+  requireAuth,
+  blockDemoMutations,
+  async (req, res, next) => {
   try {
     const showSnap = await shows().doc(req.params.showId).get();
     if (!showSnap.exists) {
@@ -323,7 +328,11 @@ showsRouter.post("/:showId/waitlist", requireAuth, async (req, res, next) => {
   }
 });
 
-showsRouter.delete("/:showId/waitlist", requireAuth, async (req, res, next) => {
+showsRouter.delete(
+  "/:showId/waitlist",
+  requireAuth,
+  blockDemoMutations,
+  async (req, res, next) => {
   try {
     await waitlist().doc(wlDocId(req.params.showId, req.userId)).delete();
     res.json({ onWaitlist: false });

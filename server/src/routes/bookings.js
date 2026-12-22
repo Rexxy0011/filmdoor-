@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { clerkClient } from "@clerk/express";
 import { requireAuth } from "../middleware/requireAuth.js";
+import { blockDemoMutations } from "../middleware/blockDemoMutations.js";
 import { env } from "../config/env.js";
 import {
   db,
@@ -34,6 +35,7 @@ import { emitEvent } from "../inngest/client.js";
 export const bookingsRouter = Router();
 
 bookingsRouter.use(requireAuth);
+bookingsRouter.use(blockDemoMutations);
 
 function toDate(v) {
   return v?.toDate ? v.toDate() : new Date(v);

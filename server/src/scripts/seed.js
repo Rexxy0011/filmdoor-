@@ -1,8 +1,25 @@
-import { movies, shows, Timestamp } from "../config/db.js";
+import {
+  movies,
+  shows,
+  bookings,
+  FieldValue,
+  Timestamp,
+} from "../config/db.js";
 import { nowPlaying, getMovie } from "../services/tmdb.js";
 import { THEATERS, DEFAULT_THEATER_ID, getTheaterById } from "../lib/theaters.js";
+import { ensureDemoAdminRecord } from "../lib/demoAdmin.js";
+import { buildSeatBookedUpdate, calculateSeatsTotal } from "../lib/seats.js";
+import { generateTicketCode } from "../services/tickets.js";
 
 const TARGET_MOVIES = 15;
+
+const SAMPLE_GUESTS = [
+  { name: "Oliver Bennett", email: "oliver.bennett@example.com", seats: ["F4", "F5"], checkedIn: true },
+  { name: "Amelia Patel", email: "amelia.patel@example.com", seats: ["I4", "I5"], checkedIn: false },
+  { name: "Liam Campbell", email: "liam.campbell@example.com", seats: ["E4", "E5", "E6"], checkedIn: false },
+  { name: "Sophia Clarke", email: "sophia.clarke@example.com", seats: ["B4", "B5"], checkedIn: true },
+  { name: "Noah Hughes", email: "noah.hughes@example.com", seats: ["G4", "G5"], checkedIn: false },
+];
 
 async function seed() {
   console.log("[seed] Fetching TMDB now-playing movies (pages 1-2)...");
@@ -119,6 +136,55 @@ async function seed() {
     console.log(
       `[seed] ${idx + 1}. ${movie.title} (${_id}) | synced across ${THEATERS.length} UK cinemas`
     );
+  }
+
+  // Ensure the sandboxed Demo Admin record exists (never touches real admin accounts)
+  await ensureDemoAdminRecord();
+  console.log("[seed] Verified sandboxed demo-admin account record.");
+
+  // Only seed non-sensitive sample bookings if the bookings collection is completely empty
+  const existingBookings = await bookings().limit(1).get();
+  let sampleBookingsCreated = 0;
+  if (existingBookings.empty) {
+    const upcomingSnap = await shows()
+      .where("showDateTime", ">", new Date())
+      .orderBy("showDateTime", "asc")
+      .limit(SAMPLE_GUESTS.length)
+      .get();
+
+    for (let i = 0; i < Math.min(SAMPLE_GUESTS.length, upcomingSnap.docs.length); i++) {
+      const guest = SAMPLE_GUESTS[i];
+      const showDoc = upcomingSnap.docs[i];
+      const showData = showDoc.data();
+      const occupied = showData.occupiedSeats || {};
+      if (guest.seats.some((s) => occupied[s])) continue;
+
+      const bookingRef = bookings().doc();
+      const amount = calculateSeatsTotal(guest.seats, showData.showPrice);
+      const ticketCode = generateTicketCode(bookingRef.id, showDoc.id);
+      const userId = `demo_guest_${i + 1}`;
+
+      const batch = bookings().firestore.batch();
+      batch.set(bookingRef, {
+        user: { userId, name: guest.name, email: guest.email },
+        show: showDoc.id,
+        amount,
+        bookedSeats: guest.seats,
+        isPaid: true,
+        status: "paid",
+        isSample: true,
+        ticketCode,
+        paidAt: new Date(),
+        checkedInAt: guest.checkedIn ? new Date() : null,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      batch.update(showDoc.ref, buildSeatBookedUpdate(guest.seats, userId));
+      await batch.commit();
+      sampleBookingsCreated++;
+    }
+    console.log(`[seed] Created ${sampleBookingsCreated} non-sensitive sample booking(s).`);
+  } else {
+    console.log("[seed] Existing bookings detected; skipped sample bookings.");
   }
 
   console.log(

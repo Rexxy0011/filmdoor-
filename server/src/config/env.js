@@ -49,4 +49,12 @@ export const env = {
   UNPAID_BOOKING_TTL_MINUTES:
     Number(process.env.UNPAID_BOOKING_TTL_MINUTES) || 15,
   REFUND_CUTOFF_HOURS: Number(process.env.REFUND_CUTOFF_HOURS) || 2,
+  ENABLE_DEMO_ADMIN: process.env.ENABLE_DEMO_ADMIN === "true",
+  DEMO_ADMIN_EMAIL:
+    process.env.DEMO_ADMIN_EMAIL || "demo-admin@filmdoor.app",
+  DEMO_ADMIN_JWT_SECRET:
+    process.env.DEMO_ADMIN_JWT_SECRET ||
+    process.env.TICKET_SIGNING_SECRET ||
+    process.env.CLERK_SECRET_KEY,
+  DEMO_ADMIN_TTL_SECONDS: Number(process.env.DEMO_ADMIN_TTL_SECONDS) || 7200,
 };

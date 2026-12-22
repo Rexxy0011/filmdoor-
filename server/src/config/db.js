@@ -19,6 +19,7 @@ export const shows = () => db.collection("shows");
 export const bookings = () => db.collection("bookings");
 export const favorites = () => db.collection("favorites");
 export const waitlist = () => db.collection("waitlist");
+export const adminUsers = () => db.collection("adminUsers");
 
 export async function connectDb() {
   await db.listCollections();

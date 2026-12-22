@@ -1,10 +1,12 @@
 import { Router } from "express";
 import { favorites, movies } from "../config/db.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import { blockDemoMutations } from "../middleware/blockDemoMutations.js";
 
 export const favoritesRouter = Router();
 
 favoritesRouter.use(requireAuth);
+favoritesRouter.use(blockDemoMutations);
 
 const favId = (userId, movieId) => `${userId}_${movieId}`;
 

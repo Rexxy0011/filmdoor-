@@ -1,7 +1,16 @@
 import { Router } from "express";
 import { clerkClient } from "@clerk/express";
+import { env } from "../config/env.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
+import { blockDemoMutations } from "../middleware/blockDemoMutations.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
+import {
+  clearDemoAuthCookie,
+  ensureDemoAdminRecord,
+  setDemoAuthCookie,
+  signDemoAdminToken,
+} from "../lib/demoAdmin.js";
 import {
   movies,
   shows,
@@ -18,16 +27,80 @@ import {
 
 export const adminRouter = Router();
 
+const demoLoginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Too many demo login attempts. Please wait a few minutes and try again.",
+});
+
+function maskEmail(email) {
+  if (!email || typeof email !== "string" || !email.includes("@")) return "";
+  const [local, domain] = email.split("@");
+  const visible = local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+adminRouter.get("/demo-status", (_req, res) => {
+  res.json({ enabled: env.ENABLE_DEMO_ADMIN });
+});
+
+adminRouter.post("/demo-login", demoLoginLimiter, async (req, res, next) => {
+  try {
+    if (!env.ENABLE_DEMO_ADMIN) {
+      return res.status(403).json({
+        success: false,
+        code: "DEMO_DISABLED",
+        message: "Demo Admin mode is disabled.",
+      });
+    }
+
+    const demoUser = await ensureDemoAdminRecord();
+    const { token, expiresAt, maxAgeSeconds } = signDemoAdminToken(demoUser);
+    setDemoAuthCookie(res, req, token, maxAgeSeconds);
+
+    res.json({
+      success: true,
+      token,
+      expiresAt,
+      user: demoUser,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+adminRouter.post("/demo-logout", (req, res) => {
+  clearDemoAuthCookie(res, req);
+  res.json({ success: true });
+});
+
 adminRouter.get("/is-admin", requireAuth, async (req, res, next) => {
   try {
+    if (req.user?.isDemo === true) {
+      return res.json({
+        isAdmin: true,
+        isDemo: true,
+        user: {
+          id: req.user.userId,
+          email: req.user.email,
+          name: req.user.name,
+          role: "admin",
+          isDemo: true,
+        },
+      });
+    }
     const user = await clerkClient.users.getUser(req.userId);
-    res.json({ isAdmin: user.publicMetadata?.role === "admin" });
+    res.json({
+      isAdmin: user.publicMetadata?.role === "admin",
+      isDemo: false,
+    });
   } catch (e) {
     next(e);
   }
 });
 
 adminRouter.use(requireAdmin);
+adminRouter.use(blockDemoMutations);
 
 adminRouter.get("/tmdb/now-playing", async (_req, res, next) => {
   try {
@@ -284,8 +357,9 @@ adminRouter.get("/shows", async (_req, res, next) => {
   }
 });
 
-adminRouter.get("/bookings", async (_req, res, next) => {
+adminRouter.get("/bookings", async (req, res, next) => {
   try {
+    const isDemo = req.user?.isDemo === true;
     const snap = await bookings().orderBy("createdAt", "desc").get();
     const showIds = [...new Set(snap.docs.map((d) => d.data().show))];
     const showSnaps = await Promise.all(
@@ -307,9 +381,23 @@ adminRouter.get("/bookings", async (_req, res, next) => {
       const b = d.data();
       const s = showById[b.show];
       const movie = s ? movieById[s.movie] : null;
+      const sanitizedBooking = isDemo
+        ? {
+            amount: b.amount,
+            bookedSeats: b.bookedSeats || [],
+            isPaid: Boolean(b.isPaid),
+            status: b.status || (b.isPaid ? "paid" : "pending"),
+            show: b.show,
+            user: {
+              name: b.user?.name || "Guest",
+              email: maskEmail(b.user?.email),
+            },
+            ticketCode: b.ticketCode ? "FD-DEMO-REDACTED" : null,
+          }
+        : b;
       return {
         _id: d.id,
-        ...b,
+        ...sanitizedBooking,
         checkedInAt: b.checkedInAt?.toDate
           ? b.checkedInAt.toDate()
           : b.checkedInAt || null,
